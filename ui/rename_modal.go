@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	gui "github.com/egoist/mygo/ui"
 
@@ -39,6 +40,7 @@ func (a *App) openRenameModal(ids []string) {
 		}
 	}
 	a.renameOpen = true
+	a.bumpModal()
 }
 
 func (a *App) buildRenameSpec() library.RenameSpec {
@@ -72,6 +74,7 @@ func (a *App) applyBatchRename() {
 		return
 	}
 	a.renameOpen = false
+	a.bumpModal()
 	if len(batch.Entries) == 0 {
 		a.notify(a.t("rename.noChange"))
 		return
@@ -93,228 +96,232 @@ func (a *App) undoLastBatchRename() {
 	a.notify(fmt.Sprintf(a.t("rename.undone"), n))
 }
 
-func (a *App) renameModal(c *gui.Context) {
-	if !a.renameOpen || a.lib == nil {
-		return
-	}
-	spec := a.buildRenameSpec()
-	preview, previewErr := a.lib.PreviewBatchRename(a.renameIDs, spec)
-	changedCount := 0
-	conflictCount := 0
-	for _, row := range preview {
-		if row.Changed {
-			changedCount++
+func (a *App) renameModal() {
+	a.styledDialog("batch-rename-modal", &a.renameOpen, 840, 590, func(_ gui.Element) {
+		if a.lib == nil {
+			return
 		}
-		if row.Conflict != "" {
-			conflictCount++
+		tmplSig := a.wireString(&a.renameTemplate)
+		findSig := a.wireString(&a.renameFind)
+		replSig := a.wireString(&a.renameReplace)
+		preSig := a.wireString(&a.renamePrefix)
+		sufSig := a.wireString(&a.renameSuffix)
+		startSig := a.wireString(&a.renameStartIdx)
+
+		computePreview := func() ([]library.RenamePreview, error, int, int) {
+			a.modalRev.Get()
+			_ = tmplSig.Get()
+			_ = findSig.Get()
+			_ = replSig.Get()
+			_ = preSig.Get()
+			_ = sufSig.Get()
+			_ = startSig.Get()
+			spec := a.buildRenameSpec()
+			preview, previewErr := a.lib.PreviewBatchRename(a.renameIDs, spec)
+			changedCount := 0
+			conflictCount := 0
+			for _, row := range preview {
+				if row.Changed {
+					changedCount++
+				}
+				if row.Conflict != "" {
+					conflictCount++
+				}
+			}
+			return preview, previewErr, changedCount, conflictCount
 		}
-	}
 
-	openProxy := a.renameOpen
-	gui.DialogBase(c.Key("batch-rename-modal"), &openProxy, func(backdrop, panel gui.Element) {
-		backdrop.Background(gui.RGBA(0, 0, 0, 0.56))
-		panel.
-			Width(840).
-			Height(590).
-			Radius(radiusSurface).
-			Clip().
-			Background(a.popoverSurface()).
-			Border(1, a.chromeHairline()).
-			Shadow(0, 24, 60, 0, a.pal.shadowFloating)
-		applyBlurReveal(panel, "rename-modal", 0)
-
-		gui.Column(c).Fill().Children(func() {
-			// Header.
+		gui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			title := a.t("rename.title")
 			if len(a.renameIDs) == 1 {
 				title = a.t("rename.singleTitle")
 			}
-			gui.Row(c).
-				Height(54).
-				Padding(0, 20).
-				Gap(10).
-				AlignItems(gui.Center).
-				Background(a.pal.surface).
+			gui.Row().
+				Style(s.Height(54), s.Padding(0, 20), s.Gap(10), s.Align(s.Center), s.Background(a.pal.surface)).
 				Children(func() {
-					gui.Icon(c, iconEdit).Size(16, 16).TextColor(a.pal.controlOn)
-					gui.Text(c, title).FontSize(15).Bold()
-					gui.Text(c, fmt.Sprintf(a.t("rename.summary"), len(a.renameIDs), changedCount)).
-						FontSize(11).
-						TextColor(a.pal.inkMuted)
-					gui.Spacer(c)
+					gui.Icon(iconEdit).Style(s.Width(16), s.Height(16), s.TextColor(a.pal.controlOn))
+					gui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold))
+					gui.Dynamic(func() {
+						_, _, changedCount, _ := computePreview()
+						gui.Textf(a.t("rename.summary"), len(a.renameIDs), changedCount).
+							Style(s.FontSize(11), s.TextColor(a.pal.inkMuted))
+					})
+					gui.Spacer()
 					if a.lib.HasRenameUndo() {
-						a.toolButton(c, "ren-undo-hdr", iconRefresh, a.t("rename.undo"), false).OnClick(func() {
+						a.toolButton("ren-undo-hdr", iconRefresh, a.t("rename.undo"), false).OnClick(func() {
 							a.renameOpen = false
+							a.bumpModal()
 							a.undoLastBatchRename()
 						})
 					}
-					a.iconButton(c, "ren-close", iconX, a.t("common.close"), false).OnClick(func() {
+					a.iconButton("ren-close", iconX, a.t("common.close"), false).OnClick(func() {
 						a.renameOpen = false
+						a.bumpModal()
 					})
 				})
 
-			// 2-column body: left rules, right live preview.
-			gui.Row(c).Grow(1).FillWidth().Padding(16).Gap(16).Children(func() {
-				// Left column: Rule builder.
-				gui.Scroll(c.Key("ren-rules-scroll")).Width(370).FillHeight().Children(func() {
-					gui.Column(c).FillWidth().Gap(12).Children(func() {
-						// Naming template + clickable token chips.
-						a.settingsGroup(c, a.t("rename.template"), func() {
-							gui.TextInput(c.Key("ren-tmpl"), &a.renameTemplate).
+			gui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Padding(16), s.Gap(16)).Children(func() {
+				smoothScrollView(nil).Key("ren-rules-scroll").Style(s.Width(370), s.Height(s.Fill)).Children(func() {
+					gui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+						a.settingsGroup(a.t("rename.template"), func() {
+							gui.TextInput(tmplSig).
 								Placeholder(a.t("rename.templatePlaceholder")).
-								FillWidth().
 								OnSubmit(func() {
-									if conflictCount == 0 && previewErr == nil {
-										a.applyBatchRename()
+									spec := a.buildRenameSpec()
+									if rows, err := a.lib.PreviewBatchRename(a.renameIDs, spec); err == nil {
+										conflicts := 0
+										for _, r := range rows {
+											if r.Conflict != "" {
+												conflicts++
+											}
+										}
+										if conflicts == 0 {
+											a.applyBatchRename()
+										}
 									}
-								})
-							gui.Text(c, a.t("rename.tokens")).FontSize(10).TextColor(a.pal.inkMuted)
+								}).Key("ren-tmpl").
+								Style(s.Width(s.Fill))
+
+							gui.Text(a.t("rename.tokens")).Style(s.FontSize(10), s.TextColor(a.pal.inkMuted))
 							tokens := []string{"{name}", "{index:03}", "{date}", "{w}x{h}", "{tag}", "{rating}"}
-							gui.Row(c).Gap(5).Wrap().Children(func() {
+							gui.Row().Style(s.Gap(5), s.Wrap(true)).Children(func() {
 								for _, tok := range tokens {
 									tVal := tok
-									a.toolButton(c, "ren-tok-"+tVal, nil, tVal, false).
-										Padding(4, 8).
+									a.toolButton("ren-tok-"+tVal, nil, tVal, false).
+										Style(s.Padding(4, 8)).
 										OnClick(func() {
 											if a.renameTemplate == "" {
 												a.renameTemplate = tVal
 											} else {
 												a.renameTemplate += "_" + tVal
 											}
+											tmplSig.Set(a.renameTemplate)
+											a.bumpModal()
 										})
 								}
 							})
 						})
 
-						// Find & replace.
-						a.settingsGroup(c, a.t("rename.find"), func() {
-							gui.Row(c).FillWidth().Gap(8).Children(func() {
-								gui.TextInput(c.Key("ren-find"), &a.renameFind).Placeholder(a.t("rename.find")).Grow(1)
-								gui.TextInput(c.Key("ren-repl"), &a.renameReplace).Placeholder(a.t("rename.replace")).Grow(1)
+						a.settingsGroup(a.t("rename.find"), func() {
+							gui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+								gui.TextInput(findSig).Placeholder(a.t("rename.find")).Key("ren-find").Style(s.Grow(1))
+								gui.TextInput(replSig).Placeholder(a.t("rename.replace")).Key("ren-repl").Style(s.Grow(1))
 							})
-							a.settingsSwitchRow(c, "ren-regex", a.t("rename.regex"), &a.renameRegex, nil)
-							a.settingsSwitchRow(c, "ren-icase", a.t("rename.ignoreCase"), &a.renameIgnoreCase, nil)
+							a.settingsSwitchRow("ren-regex", a.t("rename.regex"), &a.renameRegex, func() { a.bumpModal() })
+							a.settingsSwitchRow("ren-icase", a.t("rename.ignoreCase"), &a.renameIgnoreCase, func() { a.bumpModal() })
 						})
 
-						// Prefix / Suffix / Case / Start index.
-						a.settingsGroup(c, a.t("rename.case"), func() {
-							gui.Row(c).FillWidth().Gap(8).Children(func() {
-								gui.TextInput(c.Key("ren-pre"), &a.renamePrefix).Placeholder(a.t("rename.prefix")).Grow(1)
-								gui.TextInput(c.Key("ren-suf"), &a.renameSuffix).Placeholder(a.t("rename.suffix")).Grow(1)
+						a.settingsGroup(a.t("rename.case"), func() {
+							gui.Row().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+								gui.TextInput(preSig).Placeholder(a.t("rename.prefix")).Key("ren-pre").Style(s.Grow(1))
+								gui.TextInput(sufSig).Placeholder(a.t("rename.suffix")).Key("ren-suf").Style(s.Grow(1))
 							})
-							caseModes := []string{"", "lower", "upper", "title"}
-							sel := 0
-							for i, m := range caseModes {
-								if a.renameCaseMode == m {
-									sel = i
-									break
+							gui.Dynamic(func() {
+								a.modalRev.Get()
+								caseModes := []string{"", "lower", "upper", "title"}
+								sel := 0
+								for i, m := range caseModes {
+									if a.renameCaseMode == m {
+										sel = i
+										break
+									}
 								}
-							}
-							a.arcPillTabs(c, "ren-case", sel, []string{
-								a.t("rename.caseKeep"),
-								a.t("rename.caseLower"),
-								a.t("rename.caseUpper"),
-								a.t("rename.caseTitle"),
-							}, func(idx int) {
-								a.renameCaseMode = caseModes[idx]
+								a.arcPillTabs("ren-case", sel, []string{
+									a.t("rename.caseKeep"),
+									a.t("rename.caseLower"),
+									a.t("rename.caseUpper"),
+									a.t("rename.caseTitle"),
+								}, func(idx int) {
+									a.renameCaseMode = caseModes[idx]
+									a.bumpModal()
+								})
 							})
-							gui.Row(c).FillWidth().Gap(8).AlignItems(gui.Center).Children(func() {
-								gui.Text(c, a.t("rename.startIndex")).FontSize(12).TextColor(a.pal.inkSecondary)
-								gui.Spacer(c)
-								gui.TextInput(c.Key("ren-start"), &a.renameStartIdx).Width(72)
+							gui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+								gui.Text(a.t("rename.startIndex")).Style(s.FontSize(12), s.TextColor(a.pal.inkSecondary))
+								gui.Spacer()
+								gui.TextInput(startSig).Key("ren-start").Style(s.Width(72))
 							})
 						})
 
-						// Disk safety toggles.
-						a.settingsGroup(c, a.t("settings.dbBackup"), func() {
-							a.settingsSwitchRow(c, "ren-disk", a.t("rename.diskSync"), &a.renameDiskFile, nil)
-							if a.renameDiskFile {
-								a.settingsSwitchRow(c, "ren-ext", a.t("rename.includeExt"), &a.renameIncludeExt, nil)
-							}
+						a.settingsGroup(a.t("settings.dbBackup"), func() {
+							a.settingsSwitchRow("ren-disk", a.t("rename.diskSync"), &a.renameDiskFile, func() { a.bumpModal() })
+							gui.Dynamic(func() {
+								a.modalRev.Get()
+								if a.renameDiskFile {
+									a.settingsSwitchRow("ren-ext", a.t("rename.includeExt"), &a.renameIncludeExt, func() { a.bumpModal() })
+								}
+							})
 						})
 					})
 				})
 
-				// Right column: Live before -> after preview.
-				gui.Column(c).
-					Grow(1).
-					FillHeight().
-					Radius(radiusPanel).
-					Background(a.pal.surface).
-					Padding(14).
-					Gap(10).
+				gui.Column().
+					Style(s.Grow(1), s.Height(s.Fill), s.Radius(radiusPanel), s.Background(a.pal.surface), s.Padding(14), s.Gap(10)).
 					Children(func() {
-						gui.Row(c).FillWidth().AlignItems(gui.Center).Children(func() {
-							a.sectionLabel(c, a.t("rename.preview"))
-							gui.Spacer(c)
-							if conflictCount > 0 {
-								gui.Text(c, fmt.Sprintf(a.t("rename.conflicts"), conflictCount)).
-									FontSize(11).
-									Bold().
-									TextColor(a.pal.danger)
-							} else if previewErr != nil {
-								gui.Text(c, previewErr.Error()).FontSize(11).TextColor(a.pal.danger)
-							}
-						})
-
-						gui.Scroll(c.Key("ren-preview-scroll")).Grow(1).FillWidth().Children(func() {
-							gui.Column(c).FillWidth().Gap(4).Children(func() {
-								for i, row := range preview {
-									rowBg := a.pal.surfaceRaised
-									nameCol := a.pal.ink
-									if row.Conflict != "" {
-										rowBg = gui.RGBA(224, 122, 122, 0.14)
-										nameCol = a.pal.danger
-									} else if row.Changed {
-										nameCol = a.pal.controlOn
-									}
-									gui.Column(c.Key(fmt.Sprintf("ren-row-%d", i))).
-										FillWidth().
-										Padding(7, 10).
-										Gap(3).
-										Radius(10).
-										Background(rowBg).
-										Children(func() {
-											gui.Text(c, row.OldName).FontSize(11).TextColor(a.pal.inkMuted).SingleLine()
-											gui.Row(c).FillWidth().Gap(6).AlignItems(gui.Center).Children(func() {
-												gui.Text(c, "→").FontSize(11).TextColor(a.pal.inkFaint)
-												gui.Text(c, row.NewName).FontSize(12).Bold().TextColor(nameCol).Grow(1).SingleLine()
-												if row.Conflict != "" {
-													gui.Text(c, row.Conflict).FontSize(10).TextColor(a.pal.danger).SingleLine()
-												}
-											})
-										})
+						gui.Dynamic(func() {
+							preview, previewErr, _, conflictCount := computePreview()
+							gui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+								a.sectionLabel(a.t("rename.preview"))
+								gui.Spacer()
+								if conflictCount > 0 {
+									gui.Textf(a.t("rename.conflicts"), conflictCount).
+										Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.danger))
+								} else if previewErr != nil {
+									gui.Text(previewErr.Error()).Style(s.FontSize(11), s.TextColor(a.pal.danger))
 								}
+							})
+
+							smoothScrollView(nil).Key("ren-preview-scroll").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+								gui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+									for i, row := range preview {
+										rowBg := a.pal.surfaceRaised
+										nameCol := a.pal.ink
+										if row.Conflict != "" {
+											rowBg = s.RGBA(224, 122, 122, 0.14)
+											nameCol = a.pal.danger
+										} else if row.Changed {
+											nameCol = a.pal.controlOn
+										}
+										gui.Column().Key(fmt.Sprintf("ren-row-%d", i)).
+											Style(s.Width(s.Fill), s.Padding(7, 10), s.Gap(3), s.Radius(10), s.Background(rowBg)).
+											Children(func() {
+												gui.Text(row.OldName).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
+												gui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+													gui.Text("→").Style(s.FontSize(11), s.TextColor(a.pal.inkFaint))
+													gui.Text(row.NewName).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(nameCol), s.Grow(1), s.SingleLine(true))
+													if row.Conflict != "" {
+														gui.Text(row.Conflict).Style(s.FontSize(10), s.TextColor(a.pal.danger), s.SingleLine(true))
+													}
+												})
+											})
+									}
+								})
 							})
 						})
 					})
 			})
 
-			// Footer.
-			gui.Row(c).
-				Height(56).
-				Padding(0, 20).
-				Gap(10).
-				AlignItems(gui.Center).
-				Background(a.pal.surface).
+			gui.Row().
+				Style(s.Height(56), s.Padding(0, 20), s.Gap(10), s.Align(s.Center), s.Background(a.pal.surface)).
 				Children(func() {
-					gui.Spacer(c)
-					a.arcButton(c, "ren-cancel", a.t("common.cancel"), false).OnClick(func() {
+					gui.Spacer()
+					a.arcButton("ren-cancel", a.t("common.cancel"), false).OnClick(func() {
 						a.renameOpen = false
+						a.bumpModal()
 					})
-					canApply := previewErr == nil && conflictCount == 0 && changedCount > 0
-					applyBtn := a.arcButton(c, "ren-apply", a.t("rename.apply"), true).Disabled(!canApply)
-					applyBtn.OnClick(func() {
-						if canApply {
-							a.applyBatchRename()
-						}
+					gui.Dynamic(func() {
+						_, previewErr, changedCount, conflictCount := computePreview()
+						canApply := previewErr == nil && conflictCount == 0 && changedCount > 0
+						applyBtn := a.arcButton("ren-apply", a.t("rename.apply"), true).Disabled(!canApply)
+						applyBtn.OnClick(func() {
+							if canApply {
+								a.applyBatchRename()
+							}
+						})
 					})
 				})
 		})
 	})
-	if !openProxy {
-		a.renameOpen = false
-	}
 }
 
 func (a *App) openExportModal(ids []string) {
@@ -329,6 +336,7 @@ func (a *App) openExportModal(ids []string) {
 		a.exportQuality = 90
 	}
 	a.exportOpen = true
+	a.bumpModal()
 }
 
 func (a *App) runBatchExport() {
@@ -342,6 +350,7 @@ func (a *App) runBatchExport() {
 		MaxEdge: a.exportMaxEdge,
 	}
 	a.exportOpen = false
+	a.bumpModal()
 	win := a.win
 	lib := a.lib
 	go func() {
@@ -367,115 +376,99 @@ func (a *App) runBatchExport() {
 	}()
 }
 
-func (a *App) exportModal(c *gui.Context) {
-	if !a.exportOpen || a.lib == nil {
-		return
-	}
-	openProxy := a.exportOpen
-	gui.DialogBase(c.Key("batch-export-modal"), &openProxy, func(backdrop, panel gui.Element) {
-		backdrop.Background(gui.RGBA(0, 0, 0, 0.56))
-		panel.
-			Width(480).
-			Radius(radiusSurface).
-			Clip().
-			Background(a.popoverSurface()).
-			Border(1, a.chromeHairline()).
-			Shadow(0, 24, 60, 0, a.pal.shadowFloating)
-		applyBlurReveal(panel, "export-modal", 0)
-
-		gui.Column(c).FillWidth().Children(func() {
-			gui.Row(c).
-				Height(54).
-				Padding(0, 20).
-				Gap(10).
-				AlignItems(gui.Center).
-				Background(a.pal.surface).
+func (a *App) exportModal() {
+	a.styledDialog("batch-export-modal", &a.exportOpen, 480, 0, func(_ gui.Element) {
+		if a.lib == nil {
+			return
+		}
+		gui.Column().Style(s.Width(s.Fill)).Children(func() {
+			gui.Row().
+				Style(s.Height(54), s.Padding(0, 20), s.Gap(10), s.Align(s.Center), s.Background(a.pal.surface)).
 				Children(func() {
-					gui.Icon(c, iconExport).Size(16, 16).TextColor(a.pal.controlOn)
-					gui.Text(c, fmt.Sprintf("%s (%d)", a.t("export.title"), len(a.exportIDs))).FontSize(15).Bold()
-					gui.Spacer(c)
-					a.iconButton(c, "exp-close", iconX, a.t("common.close"), false).OnClick(func() {
+					gui.Icon(iconExport).Style(s.Width(16), s.Height(16), s.TextColor(a.pal.controlOn))
+					gui.Textf("%s (%d)", a.t("export.title"), len(a.exportIDs)).Style(s.FontSize(15), s.FontWeight(s.Bold))
+					gui.Spacer()
+					a.iconButton("exp-close", iconX, a.t("common.close"), false).OnClick(func() {
 						a.exportOpen = false
+						a.bumpModal()
 					})
 				})
 
-			gui.Column(c).FillWidth().Padding(18).Gap(14).Children(func() {
-				// Output format.
-				a.settingsGroup(c, a.t("export.format"), func() {
-					formats := []string{"original", "png", "jpg"}
-					sel := 0
-					for i, f := range formats {
-						if a.exportFormat == f {
-							sel = i
-							break
-						}
-					}
-					a.arcPillTabs(c, "exp-fmt", sel, []string{
-						a.t("export.fmtOriginal"),
-						"PNG",
-						"JPEG",
-					}, func(idx int) {
-						a.exportFormat = formats[idx]
-					})
-				})
-
-				// Max edge.
-				a.settingsGroup(c, a.t("export.maxEdge"), func() {
-					edges := []int{0, 2048, 1280, 800}
-					sel := 0
-					for i, e := range edges {
-						if a.exportMaxEdge == e {
-							sel = i
-							break
-						}
-					}
-					a.arcPillTabs(c, "exp-edge", sel, []string{
-						a.t("export.edgeOriginal"),
-						"2048px",
-						"1280px",
-						"800px",
-					}, func(idx int) {
-						a.exportMaxEdge = edges[idx]
-					})
-				})
-
-				if a.exportFormat == "jpg" {
-					a.settingsGroup(c, a.t("export.quality"), func() {
-						quals := []int{75, 85, 92, 98}
-						sel := 1
-						for i, q := range quals {
-							if a.exportQuality == q {
+			gui.Dynamic(func() {
+				a.modalRev.Get()
+				gui.Column().Style(s.Width(s.Fill), s.Padding(18), s.Gap(14)).Children(func() {
+					a.settingsGroup(a.t("export.format"), func() {
+						formats := []string{"original", "png", "jpg"}
+						sel := 0
+						for i, f := range formats {
+							if a.exportFormat == f {
 								sel = i
 								break
 							}
 						}
-						a.arcPillTabs(c, "exp-qual", sel, []string{"75%", "85%", "92%", "98%"}, func(idx int) {
-							a.exportQuality = quals[idx]
+						a.arcPillTabs("exp-fmt", sel, []string{
+							a.t("export.fmtOriginal"),
+							"PNG",
+							"JPEG",
+						}, func(idx int) {
+							a.exportFormat = formats[idx]
+							a.bumpModal()
 						})
 					})
-				}
+
+					a.settingsGroup(a.t("export.maxEdge"), func() {
+						edges := []int{0, 2048, 1280, 800}
+						sel := 0
+						for i, e := range edges {
+							if a.exportMaxEdge == e {
+								sel = i
+								break
+							}
+						}
+						a.arcPillTabs("exp-edge", sel, []string{
+							a.t("export.edgeOriginal"),
+							"2048px",
+							"1280px",
+							"800px",
+						}, func(idx int) {
+							a.exportMaxEdge = edges[idx]
+							a.bumpModal()
+						})
+					})
+
+					if a.exportFormat == "jpg" {
+						a.settingsGroup(a.t("export.quality"), func() {
+							quals := []int{75, 85, 92, 98}
+							sel := 1
+							for i, q := range quals {
+								if a.exportQuality == q {
+									sel = i
+									break
+								}
+							}
+							a.arcPillTabs("exp-qual", sel, []string{"75%", "85%", "92%", "98%"}, func(idx int) {
+								a.exportQuality = quals[idx]
+								a.bumpModal()
+							})
+						})
+					}
+				})
 			})
 
-			gui.Row(c).
-				Height(56).
-				Padding(0, 20).
-				Gap(10).
-				AlignItems(gui.Center).
-				Background(a.pal.surface).
+			gui.Row().
+				Style(s.Height(56), s.Padding(0, 20), s.Gap(10), s.Align(s.Center), s.Background(a.pal.surface)).
 				Children(func() {
-					gui.Spacer(c)
-					a.arcButton(c, "exp-cancel", a.t("common.cancel"), false).OnClick(func() {
+					gui.Spacer()
+					a.arcButton("exp-cancel", a.t("common.cancel"), false).OnClick(func() {
 						a.exportOpen = false
+						a.bumpModal()
 					})
-					a.arcButton(c, "exp-run", a.t("export.chooseAndRun"), true).OnClick(func() {
+					a.arcButton("exp-run", a.t("export.chooseAndRun"), true).OnClick(func() {
 						a.runBatchExport()
 					})
 				})
 		})
 	})
-	if !openProxy {
-		a.exportOpen = false
-	}
 }
 
 // copySelectedFilesToClipboard writes real OS file paths for the selected

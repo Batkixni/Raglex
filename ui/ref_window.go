@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 
 	"raglex/internal/canvas"
@@ -131,69 +132,102 @@ func (a *App) fitRefWinView(viewW, viewH float64) {
 	a.refWinPanY = viewH/2 - cy*z
 }
 
-func (a *App) refWinView(c *gui.Context) {
-	a.captureTheme(c)
+func (a *App) refWinView() {
+	a.ensureSignals()
+	c := gui.Current()
+	a.captureTheme()
 	// Clear the transparent swapchain with alpha 0 so refWinBgOpacity
 	// genuinely controls background transparency independently of reference images.
 	refTheme := *c.Theme()
-	refTheme.Background = gui.Transparent
+	refTheme.Background = s.Transparent
 	c.SetTheme(&refTheme)
-	c.OnShortcut(0, gui.KeyEscape, func() {
-		a.closeRefWindow()
-	})
-	c.OnShortcut(0, gui.KeyF, func() {
-		a.fitRefWinView(float64(a.refWinViewW), float64(a.refWinViewH))
-	})
-	c.OnShortcut(0, gui.KeyH, func() {
-		a.refWinFlipH = !a.refWinFlipH
-	})
-	c.OnShortcut(0, gui.KeyG, func() {
-		a.refWinGray = !a.refWinGray
-	})
 
 	if a.refWinImgOpacity < 0.2 || a.refWinImgOpacity > 1.0 {
 		a.refWinImgOpacity = 1.0
 	}
-	bgAlpha := float32(a.refWinBgOpacity)
-	if bgAlpha < 0 {
-		bgAlpha = 0
-	} else if bgAlpha > 1 {
-		bgAlpha = 1
+	bgOpSig := a.wireFloat64(&a.refWinBgOpacity)
+	imgOpSig := a.wireFloat64(&a.refWinImgOpacity)
+	rootHover := gui.NewSignal(false)
+	hudHover := gui.NewSignal(false)
+	zoomSig := gui.NewSignal(a.refWinZoom)
+	pinnedSig := gui.NewSignal(a.refWinPinned)
+
+	gui.Shortcut(0, gui.KeyEscape, func() {
+		a.closeRefWindow()
+	})
+	gui.Shortcut(0, gui.KeyF, func() {
+		a.fitRefWinView(float64(a.refWinViewW), float64(a.refWinViewH))
+		zoomSig.Set(a.refWinZoom)
+		a.repaintBoard()
+	})
+	gui.Shortcut(0, gui.KeyH, func() {
+		a.refWinFlipH = !a.refWinFlipH
+		a.repaintBoard()
+	})
+	gui.Shortcut(0, gui.KeyG, func() {
+		a.refWinGray = !a.refWinGray
+		a.repaintBoard()
+	})
+
+	bgAlphaVal := func() float32 {
+		v := float32(bgOpSig.Get())
+		if v < 0 {
+			return 0
+		}
+		if v > 1 {
+			return 1
+		}
+		return v
 	}
 
-	var bg gui.Color
-	if a.dark {
-		bg = gui.RGBA(18, 18, 20, bgAlpha)
-	} else {
-		bg = gui.RGBA(244, 244, 245, bgAlpha)
-	}
-
-	root := gui.Box(c.Key("refwin-root")).Fill().Background(bg).Clip()
-	rootHovered := root.Hovered()
-	if rootHovered || bgAlpha > 0.08 {
-		root.Border(1, gui.RGBA(255, 255, 255, 0.10))
-	}
+	root := gui.Box().Key("refwin-root").
+		Style(
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			s.Background(func() s.Color {
+				a.themeRev.Get()
+				alpha := bgAlphaVal()
+				if a.dark {
+					return s.RGBA(18, 18, 20, alpha)
+				}
+				return s.RGBA(244, 244, 245, alpha)
+			}),
+			s.BorderWidth(1),
+			s.BorderColor(func() s.Color {
+				if rootHover.Get() || bgAlphaVal() > 0.08 {
+					return s.RGBA(255, 255, 255, 0.10)
+				}
+				return s.Transparent
+			}),
+			s.Overflow(s.Clip),
+		).
+		OnHover(rootHover.Set)
 
 	root.Children(func() {
-		// Full-bleed reference canvas with independent image opacity, flip H, grayscale, pan & zoom.
-		stage := gui.Box(c.Key("refwin-stage")).
-			Fill().
-			Opacity(float32(a.refWinImgOpacity)).
-			Cursor(gui.CursorGrab).
-			HandleInput(func(ev gui.InputEvent) bool {
+		// Full-bleed reference canvas with independent image opacity, flip H, pan & zoom.
+		stage := gui.Box().Key("refwin-stage").
+			Ref(&a.refWinCanvasEl).
+			Style(
+				s.Width(s.Fill),
+				s.Height(s.Fill),
+				s.Opacity(func() float32 {
+					return float32(imgOpSig.Get())
+				}),
+				s.Cursor(s.CursorGrab),
+			).
+			OnPointer(func(ev gui.PointerEvent) {
 				switch ev.Kind {
-				case gui.InputPointerDown:
+				case gui.PointerPress:
 					if ev.Button == 0 || ev.Button == 1 || ev.Button == 2 {
 						a.refWinDragging = true
 						a.refWinDragX = float64(ev.X)
 						a.refWinDragY = float64(ev.Y)
 						a.refWinStartPanX = a.refWinPanX
 						a.refWinStartPanY = a.refWinPanY
-						return true
 					}
-				case gui.InputPointerMove:
+				case gui.PointerMove:
 					if !a.refWinDragging {
-						return false
+						return
 					}
 					dx := float64(ev.X) - a.refWinDragX
 					if a.refWinFlipH {
@@ -201,43 +235,39 @@ func (a *App) refWinView(c *gui.Context) {
 					}
 					a.refWinPanX = a.refWinStartPanX + dx
 					a.refWinPanY = a.refWinStartPanY + (float64(ev.Y) - a.refWinDragY)
-					return true
-				case gui.InputPointerUp:
-					if a.refWinDragging {
-						a.refWinDragging = false
-						return true
-					}
-				case gui.InputScroll:
-					factor := 1.12
-					if ev.DY > 0 {
-						factor = 1 / 1.12
-					}
-					oldZ := a.refWinZoom
-					if oldZ <= 0 {
-						oldZ = 1
-					}
-					newZ := oldZ * factor
-					if newZ < 0.1 {
-						newZ = 0.1
-					} else if newZ > 8.0 {
-						newZ = 8.0
-					}
-					ex := float64(ev.X)
-					if a.refWinFlipH && a.refWinViewW > 0 {
-						ex = float64(a.refWinViewW) - ex
-					}
-					wx := (ex - a.refWinPanX) / oldZ
-					wy := (float64(ev.Y) - a.refWinPanY) / oldZ
-					a.refWinZoom = newZ
-					a.refWinPanX = ex - wx*newZ
-					a.refWinPanY = float64(ev.Y) - wy*newZ
-					return true
+					a.repaintBoard()
+				case gui.PointerRelease, gui.PointerCancel:
+					a.refWinDragging = false
 				}
-				return false
+			}).
+			OnScroll(func(ev gui.ScrollEvent) bool {
+				factor := 1.12
+				if ev.DY > 0 {
+					factor = 1 / 1.12
+				}
+				oldZ := a.refWinZoom
+				if oldZ <= 0 {
+					oldZ = 1
+				}
+				newZ := oldZ * factor
+				if newZ < 0.1 {
+					newZ = 0.1
+				} else if newZ > 8.0 {
+					newZ = 8.0
+				}
+				ex := float64(ev.X)
+				if a.refWinFlipH && a.refWinViewW > 0 {
+					ex = float64(a.refWinViewW) - ex
+				}
+				wx := (ex - a.refWinPanX) / oldZ
+				wy := (float64(ev.Y) - a.refWinPanY) / oldZ
+				a.refWinZoom = newZ
+				a.refWinPanX = ex - wx*newZ
+				a.refWinPanY = float64(ev.Y) - wy*newZ
+				zoomSig.Set(a.refWinZoom)
+				a.repaintBoard()
+				return true
 			})
-		if a.refWinGray {
-			stage.Grayscale()
-		}
 		stage.Draw(func(p *gui.Painter, r gui.Rect) {
 			a.refWinViewW = r.W
 			a.refWinViewH = r.H
@@ -272,7 +302,7 @@ func (a *App) refWinView(c *gui.Context) {
 					if sw < 1 || sh < 1 {
 						continue
 					}
-					p.Transform(gui.Rotation(float32(wt.Rot)), cx, cy, func() {
+					p.Transform(gui.Rotation(float32(wt.Rot)).Around(cx, cy), func() {
 						dst := gui.Rect{X: cx - sw/2, Y: cy - sh/2, W: sw, H: sh}
 						switch item.Kind {
 						case model.KindText:
@@ -301,7 +331,7 @@ func (a *App) refWinView(c *gui.Context) {
 			}
 			p.Clip(r, 0, func() {
 				if a.refWinFlipH {
-					p.Transform(gui.Scaling(-1, 1), r.X+r.W/2, r.Y+r.H/2, drawAll)
+					p.Transform(gui.Scaling(-1, 1).Around(r.X+r.W/2, r.Y+r.H/2), drawAll)
 				} else {
 					drawAll()
 				}
@@ -310,90 +340,126 @@ func (a *App) refWinView(c *gui.Context) {
 		stage.Children(func() {})
 
 		// Compact hover-revealed floating HUD pill bar (fades away cleanly when not hovered).
-		hudWrap := gui.Box(c.Key("refwin-hud")).
-			Absolute().
-			Top(8).
-			Left(8).
-			Right(8)
-		hudOp := float32(0.08)
-		if bgAlpha > 0.25 {
-			hudOp = 0.36
-		}
-		if rootHovered || hudWrap.Hovered() {
-			hudOp = 0.98
-		}
-		hudWrap.Opacity(hudWrap.AnimateTo("hud-op", hudOp, animFast)).Children(func() {
-			gui.Row(c).
-				Height(36).
-				Padding(0, 8, 0, 12).
-				Gap(8).
-				Radius(radiusPill).
-				Background(gui.RGBA(20, 20, 24, 0.88)).
-				Border(1, gui.RGBA(255, 255, 255, 0.10)).
-				Shadow(0, 8, 22, 0, a.pal.shadowFloating).
-				AlignItems(gui.Center).
-				Children(func() {
-					// Clean draggable handle + background opacity slider.
-					gui.Row(c).Gap(6).FillHeight().AlignItems(gui.Center).DragWindow().Children(func() {
-						gui.Box(c).Size(18, 4).Radius(radiusPill).Background(gui.RGBA(255, 255, 255, 0.24))
+		gui.Box().Key("refwin-hud").
+			OnHover(hudHover.Set).
+			Style(
+				s.Position(s.Absolute),
+				s.Top(8),
+				s.Left(8),
+				s.Right(8),
+				s.Opacity(func() float32 {
+					if rootHover.Get() || hudHover.Get() {
+						return 0.98
+					}
+					if bgAlphaVal() > 0.25 {
+						return 0.36
+					}
+					return 0.08
+				}),
+				gui.Animate(&gui.Transition{Animation: animFast, Opacity: true}),
+			).
+			Children(func() {
+				gui.Row().
+					Style(
+						s.Height(36),
+						s.Padding(0, 8, 0, 12),
+						s.Gap(8),
+						s.Radius(radiusPill),
+						s.Background(s.RGBA(20, 20, 24, 0.88)),
+						s.BorderWidth(1),
+						s.BorderColor(s.RGBA(255, 255, 255, 0.10)),
+						s.Shadow(func() s.BoxShadow {
+							a.themeRev.Get()
+							return s.BoxShadow{X: 0, Y: 8, Blur: 22, Spread: 0, Color: a.pal.shadowFloating}
+						}),
+						s.Align(s.Center),
+					).
+					Children(func() {
+						// Clean draggable handle + background opacity slider.
+						gui.Row().Style(s.Gap(6), s.Height(s.Fill), s.Align(s.Center)).DragWindow().Children(func() {
+							gui.Box().Style(s.Width(18), s.Height(4), s.Radius(radiusPill), s.Background(s.RGBA(255, 255, 255, 0.24)))
+						})
+
+						gui.Slider(bgOpSig, 0.0, 1.0).Key("refwin-bg-opacity").
+							Style(s.Width(74)).
+							Tooltip(a.t("refwin.bgOpacity")).
+							OnChange(func() {
+								a.refWinBgOpacity = bgOpSig.Peek()
+								a.syncConfigFromState()
+							})
+
+						gui.Box().Style(s.Width(1), s.Height(14), s.Background(s.RGBA(255, 255, 255, 0.12)))
+
+						gui.Slider(imgOpSig, 0.2, 1.0).Key("refwin-img-opacity").
+							Style(s.Width(68)).
+							Tooltip(a.t("refwin.imgOpacity")).
+							OnChange(func() {
+								a.refWinImgOpacity = imgOpSig.Peek()
+							})
+
+						gui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
+
+						a.iconButton("refwin-fit", iconMaximize, a.t("refwin.fit"), false).
+							Style(s.Width(26), s.Height(26)).
+							OnClick(func() {
+								a.fitRefWinView(float64(a.refWinViewW), float64(a.refWinViewH))
+								zoomSig.Set(a.refWinZoom)
+								a.repaintBoard()
+							})
+						gui.Dynamic(func() {
+							pinned := pinnedSig.Get()
+							a.iconButton("refwin-pin", iconPin, a.t("refwin.pinWindow"), pinned).
+								Style(s.Width(26), s.Height(26)).
+								OnClick(func() {
+									a.refWinPinned = !a.refWinPinned
+									pinnedSig.Set(a.refWinPinned)
+									if a.refWin != nil {
+										a.refWin.SetAlwaysOnTop(a.refWinPinned)
+									}
+								})
+						})
+						a.iconButton("refwin-close", iconX, a.t("common.close"), false).
+							Style(s.Width(26), s.Height(26)).
+							OnClick(func() {
+								a.closeRefWindow()
+							})
 					})
-
-					gui.Slider(c.Key("refwin-bg-opacity"), &a.refWinBgOpacity, 0.0, 1.0).
-						Width(74).
-						Tooltip(fmt.Sprintf("%s: %d%%", a.t("refwin.bgOpacity"), int(math.Round(a.refWinBgOpacity*100)))).
-						OnChange(func() {
-							a.syncConfigFromState()
-						})
-
-					gui.Box(c).Size(1, 14).Background(gui.RGBA(255, 255, 255, 0.12))
-
-					gui.Slider(c.Key("refwin-img-opacity"), &a.refWinImgOpacity, 0.2, 1.0).
-						Width(68).
-						Tooltip(fmt.Sprintf("%s: %d%%", a.t("refwin.imgOpacity"), int(math.Round(a.refWinImgOpacity*100))))
-
-					gui.Box(c).Grow(1).FillHeight().DragWindow()
-
-					a.iconButton(c, "refwin-fit", iconMaximize, a.t("refwin.fit"), false).
-						Size(26, 26).
-						OnClick(func() {
-							a.fitRefWinView(float64(a.refWinViewW), float64(a.refWinViewH))
-						})
-					a.iconButton(c, "refwin-pin", iconPin, a.t("refwin.pinWindow"), a.refWinPinned).
-						Size(26, 26).
-						OnClick(func() {
-							a.refWinPinned = !a.refWinPinned
-							if a.refWin != nil {
-								a.refWin.SetAlwaysOnTop(a.refWinPinned)
-							}
-						})
-					a.iconButton(c, "refwin-close", iconX, a.t("common.close"), false).
-						Size(26, 26).
-						OnClick(func() {
-							a.closeRefWindow()
-						})
-				})
-		})
+			})
 
 		// Quiet bottom-left board title watermark (only gently appears on hover).
-		if a.boardName != "" {
-			footOp := float32(0.0)
-			if rootHovered {
-				footOp = 0.72
-			}
-			foot := gui.Row(c.Key("refwin-foot-title")).
-				Absolute().
-				Left(12).
-				Bottom(10).
-				Padding(3, 9).
-				Gap(6).
-				Radius(radiusPill).
-				Background(gui.RGBA(18, 18, 22, 0.72)).
-				Border(1, gui.RGBA(255, 255, 255, 0.08)).
-				PassThrough()
-			foot.Opacity(foot.AnimateTo("foot-op", footOp, animFast)).Children(func() {
-				gui.Text(c, a.boardName).FontSize(11).TextColor(gui.Hex("#E4E4E7")).SingleLine().MaxWidth(180)
-				gui.Text(c, fmt.Sprintf("%d%%", int(math.Round(a.refWinZoom*100)))).FontSize(10).TextColor(gui.Hex("#A1A1AA")).SingleLine()
-			})
-		}
+		gui.Show(func() bool {
+			a.boardRev.Get()
+			return a.boardName != ""
+		}, func() {
+			gui.Row().Key("refwin-foot-title").
+				Style(
+					s.Position(s.Absolute),
+					s.Left(12),
+					s.Bottom(10),
+					s.Padding(3, 9),
+					s.Gap(6),
+					s.Radius(radiusPill),
+					s.Background(s.RGBA(18, 18, 22, 0.72)),
+					s.BorderWidth(1),
+					s.BorderColor(s.RGBA(255, 255, 255, 0.08)),
+					s.Opacity(func() float32 {
+						if rootHover.Get() {
+							return 0.72
+						}
+						return 0
+					}),
+					gui.Animate(&gui.Transition{Animation: animFast, Opacity: true}),
+				).
+				PassThrough(true).
+				Children(func() {
+					gui.Text(func() string {
+						a.boardRev.Get()
+						return a.boardName
+					}).Style(s.FontSize(11), s.TextColor(s.Hex("#E4E4E7")), s.SingleLine(true), s.MaxWidth(180))
+					gui.Text(func() string {
+						return fmt.Sprintf("%d%%", int(math.Round(zoomSig.Get()*100)))
+					}).Style(s.FontSize(10), s.TextColor(s.Hex("#A1A1AA")), s.SingleLine(true))
+				})
+		})
 	})
 }

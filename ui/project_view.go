@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 
 	"raglex/internal/canvas"
@@ -18,237 +19,238 @@ import (
 //  2. Editorial Hero block (eyebrow metadata, large bold display title, spacious
 //     description on its own line, interactive colored tag pills, and single actions)
 //  3. Live visual Moodboard preview cards + Referenced Assets grid.
-func (a *App) projectView(c *gui.Context) {
+func (a *App) projectView() {
 	projRootBg := a.pal.canvas
 	if a.glassActive {
-		projRootBg = gui.Transparent
+		projRootBg = s.Transparent
 	}
-	gui.Column(c).Fill().Background(projRootBg).Children(func() {
-		filteredAssets := a.filteredProjectAssets()
-
+	gui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(projRootBg)).Children(func() {
 		// Ultra-clean edge-to-edge top chrome: zero clutter, zero overflow.
-		if !a.focusMode {
-			chrome := gui.Row(c.Key("proj-chrome")).
-				Height(48).
-				FillWidth().
-				Padding(0, 10, 0, 12).
-				Gap(8).
-				Clip().
-				AlignItems(gui.Center).
-				Background(a.pal.surface).
-				BorderWidth(0, 0, 1, 0).
-				BorderColor(a.chromeHairline())
+		gui.Show(func() bool {
+			a.uiRev.Get()
+			return !a.focusMode
+		}, func() {
+			chrome := gui.Row().Key("proj-chrome").
+				Style(s.Height(48), s.Width(s.Fill), s.Padding(0, 10, 0, 12), s.Gap(8), s.Overflow(s.Clip), s.Align(s.Center), s.Background(a.pal.surface), s.BorderColor(a.chromeHairline()), s.BorderWidth(0, 0, 1, 0))
 
-			barW := chrome.LayoutBounds().W
-			compact := barW > 0 && barW < 880
-
-			chrome.Children(func() {
-				if !a.sidebarOpen && a.macTrafficLightSpacer(c) {
-					gui.Box(c).Width(1).Height(18).Background(a.pal.surfaceMuted)
-				}
-				a.iconButton(c, "proj-back-lib", iconArrowLeft, a.t("shell.library"), false).OnClick(func() {
-					a.handleNav("tag-all")
-				})
-				gui.Row(c).Gap(8).FillHeight().AlignItems(gui.Center).DragWindow().Children(func() {
-					gui.Text(c, a.project.Name).Bold().FontSize(13.5).SingleLine().MaxWidth(220)
-					if a.showSidebarCounts && !compact {
-						a.pillBadge(c, fmt.Sprintf(a.t("project.summary"), len(a.boards), len(a.projectAssets)), a.pal.inkSecondary, a.pal.surfaceMuted)
-					}
-				})
-
-				gui.Box(c).Grow(1).FillHeight().DragWindow()
-
-				a.arcButton(c, "proj-from-lib", "+ "+a.t("project.fromLibrary"), true).
-					Padding(5, 11).
-					OnClick(func() {
-						a.referenceMode = true
-						a.multiSelectMode = true
-						a.clearSelection()
-						a.screen = screenLibrary
-					})
-				a.iconButton(c, "proj-edit-btn", iconEdit, a.t("project.edit"), false).OnClick(func() {
-					a.openEditProjectModal()
-				})
-				a.iconButton(c, "proj-share-btn", iconShare, a.t("share.send"), false).OnClick(func() {
-					a.openShareProject(a.projectID)
-				})
-				gui.PopoverMenuButton(c.Key("proj-more-btn"), "⋯", func(m *gui.Menu) {
-					if a.menuRadio(m, a.t("library.kind.all"), a.projKindFilter == 0).Chosen() {
-						a.projKindFilter = 0
-					}
-					if a.menuRadio(m, a.t("library.kind.image"), a.projKindFilter == 1).Chosen() {
-						a.projKindFilter = 1
-					}
-					if a.menuRadio(m, a.t("library.kind.video"), a.projKindFilter == 2).Chosen() {
-						a.projKindFilter = 2
-					}
-					m.Separator()
-					if a.menuRadio(m, a.t("view.showTitle"), a.showCardCaption).Chosen() {
-						a.showCardCaption = !a.showCardCaption
-						a.layoutGen++
-						a.syncConfigFromState()
-					}
-					if a.menuRadio(m, a.t("view.grayscale"), a.grayscalePreview).Chosen() {
-						a.grayscalePreview = !a.grayscalePreview
-						a.syncConfigFromState()
-					}
-					a.menuSub(m, iconChecker, a.t("view.thumbBg"), func(sm *gui.Menu) {
-						if a.menuRadio(sm, a.t("view.thumbBgNone"), a.thumbBg == "").Chosen() {
-							a.setThumbBg("")
-						}
-						sm.Separator()
-						if a.menuRadio(sm, a.t("view.thumbBgBlack"), a.thumbBg == "black").Chosen() {
-							a.setThumbBg("black")
-						}
-						if a.menuRadio(sm, a.t("view.thumbBgGray"), a.thumbBg == "gray").Chosen() {
-							a.setThumbBg("gray")
-						}
-						if a.menuRadio(sm, a.t("view.thumbBgWhite"), a.thumbBg == "white").Chosen() {
-							a.setThumbBg("white")
-						}
-						if a.menuRadio(sm, a.t("view.thumbBgChecker"), a.thumbBg == "checker").Chosen() {
-							a.setThumbBg("checker")
-						}
-					})
-					m.Separator()
-					if a.menuItem(m, iconTrash, a.t("project.delete"), "Del", true).Chosen() {
-						a.deleteProjectPrompt(a.projectID)
-					}
-				}, a.popoverMenuBtnOpts())
-
-				a.topRightChrome(c)
+			chromeSize := chrome.Size()
+			compactMemo := gui.NewMemo(func() bool {
+				barW := chromeSize.Get().Width
+				return barW > 0 && barW < 880
 			})
-		}
+			chrome.Children(func() {
+				gui.Dynamic(func() {
+					a.projRev.Get()
+					compact := compactMemo.Get()
+					if !a.sidebarOpen && a.macTrafficLightSpacer() {
+						gui.Box().Style(s.Width(1), s.Height(18), s.Background(a.pal.surfaceMuted))
+					}
+					a.iconButton("proj-back-lib", iconArrowLeft, a.t("shell.library"), false).OnClick(func() {
+						a.handleNav("tag-all")
+					})
+					gui.Row().Style(s.Gap(8), s.Height(s.Fill), s.Align(s.Center)).DragWindow().Children(func() {
+						gui.Text(a.project.Name).Style(s.FontWeight(s.Bold), s.FontSize(13.5), s.SingleLine(true), s.MaxWidth(220))
+						if a.showSidebarCounts && !compact {
+							a.pillBadge(fmt.Sprintf(a.t("project.summary"), len(a.boards), len(a.projectAssets)), a.pal.inkSecondary, a.pal.surfaceMuted)
+						}
+					})
+
+					gui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
+
+					a.arcButton("proj-from-lib", "+ "+a.t("project.fromLibrary"), true).
+						Style(s.Padding(5, 11)).
+						OnClick(func() {
+							a.referenceMode = true
+							a.multiSelectMode = true
+							a.clearSelection()
+							a.screen = screenLibrary
+							a.bumpUI()
+						})
+					a.iconButton("proj-edit-btn", iconEdit, a.t("project.edit"), false).OnClick(func() {
+						a.openEditProjectModal()
+						a.bumpModal()
+					})
+					a.iconButton("proj-share-btn", iconShare, a.t("share.send"), false).OnClick(func() {
+						a.openShareProject(a.projectID)
+					})
+					gui.PopoverMenuButton("⋯", func(m *gui.Menu) {
+						a.styleMenu(m)
+						a.menuRadio(m, a.t("library.kind.all"), a.projKindFilter == 0).OnClick(func() {
+							a.projKindFilter = 0
+							a.bumpProj()
+						})
+						a.menuRadio(m, a.t("library.kind.image"), a.projKindFilter == 1).OnClick(func() {
+							a.projKindFilter = 1
+							a.bumpProj()
+						})
+						a.menuRadio(m, a.t("library.kind.video"), a.projKindFilter == 2).OnClick(func() {
+							a.projKindFilter = 2
+							a.bumpProj()
+						})
+						m.Separator()
+						a.menuRadio(m, a.t("view.showTitle"), a.showCardCaption).OnClick(func() {
+							a.showCardCaption = !a.showCardCaption
+							a.layoutGen++
+							a.syncConfigFromState()
+							a.bumpProj()
+							a.bumpLib()
+						})
+						a.menuRadio(m, a.t("view.grayscale"), a.grayscalePreview).OnClick(func() {
+							a.grayscalePreview = !a.grayscalePreview
+							a.syncConfigFromState()
+							a.bumpProj()
+							a.bumpLib()
+						})
+						a.menuSub(m, iconChecker, a.t("view.thumbBg"), func(sm *gui.Menu) {
+							a.menuRadio(sm, a.t("view.thumbBgNone"), a.thumbBg == "").OnClick(func() {
+								a.setThumbBg("")
+								a.bumpProj()
+							})
+							sm.Separator()
+							a.menuRadio(sm, a.t("view.thumbBgBlack"), a.thumbBg == "black").OnClick(func() {
+								a.setThumbBg("black")
+								a.bumpProj()
+							})
+							a.menuRadio(sm, a.t("view.thumbBgGray"), a.thumbBg == "gray").OnClick(func() {
+								a.setThumbBg("gray")
+								a.bumpProj()
+							})
+							a.menuRadio(sm, a.t("view.thumbBgWhite"), a.thumbBg == "white").OnClick(func() {
+								a.setThumbBg("white")
+								a.bumpProj()
+							})
+							a.menuRadio(sm, a.t("view.thumbBgChecker"), a.thumbBg == "checker").OnClick(func() {
+								a.setThumbBg("checker")
+								a.bumpProj()
+							})
+						})
+						m.Separator()
+						a.menuItem(m, iconTrash, a.t("project.delete"), "Del", true).OnClick(func() {
+							a.deleteProjectPrompt(a.projectID)
+						})
+					}, a.popoverMenuBtnOpts()).Key("proj-more-btn")
+
+					a.topRightChrome()
+				})
+			})
+		})
 
 		// Scrollable minimalist project stage: calm editorial header -> sleek boards strip -> borderless waterfall assets.
-		scroll := gui.Scroll(c.Key("proj-scroll")).Grow(1).FillWidth().Background(a.pal.canvas)
-		availW := scroll.LayoutBounds().W
-		if availW <= 0 {
-			availW = 1040
-		}
+		scroll := smoothScrollView(nil).Key("proj-scroll").Style(s.Grow(1), s.Width(s.Fill), s.Background(a.pal.canvas))
+		scrollSize := scroll.Size()
 		scroll.Children(func() {
-			col := gui.Column(c.Key("proj-view-"+a.projectID)).FillWidth().Padding(22, 28, 36, 28).Gap(20)
-			applyPanelSwitch(col, a.projectID, 0, 6)
-			col.Children(func() {
-				// Calm, ultra-clean Editorial Header (only title, optional description & subtle tag chips).
-				var appliedTags []model.Tag
-				for _, tg := range a.tags {
-					if a.projectTags[tg.ID] {
-						appliedTags = append(appliedTags, tg)
-					}
+			gui.Dynamic(func() {
+				a.projRev.Get()
+				availW := scrollSize.Get().Width
+				if availW <= 0 {
+					availW = 1040
 				}
-				gui.Column(c.Key("proj-hero")).
-					FillWidth().
-					Padding(0, 0, 16, 0).
-					Gap(8).
-					BorderWidth(0, 0, 1, 0).
-					BorderColor(a.chromeHairline()).
-					Children(func() {
-						gui.Row(c).FillWidth().Gap(10).AlignItems(gui.Center).Children(func() {
-							gui.Text(c, a.project.Name).
-								FontSize(20).
-								Bold().
-								LetterSpacing(-0.4).
-								SingleLine().
-								MinWidth(0)
-							gui.Spacer(c)
-							if a.searchQuery != "" || a.projSearchQuery != "" || a.projKindFilter != 0 {
-								a.toolButton(c, "proj-filter-clear", iconX, a.t("common.clear"), false).
-									Padding(4, 8).
-									OnClick(func() {
-										a.searchQuery = ""
-										a.projSearchQuery = ""
-										a.projKindFilter = 0
-										a.applyFilters()
-									})
-							}
-						})
+				filteredAssets := a.filteredProjectAssets()
 
-						if a.project.Description != "" {
-							gui.Text(c, a.project.Description).
-								MaxWidth(720).
-								FontSize(12.5).
-								TextColor(a.pal.inkSecondary).
-								LineHeight(1.55)
+				col := gui.Column().Key("proj-view-"+a.projectID).Style(s.Width(s.Fill), s.Padding(22, 28, 36, 28), s.Gap(20))
+				if a.shouldAnimateKey("proj-view", a.projectID) {
+					applyPanelSwitch(col, a.projectID, 0, 6)
+				}
+				col.Children(func() {
+					// Calm, ultra-clean Editorial Header (only title, optional description & subtle tag chips).
+					var appliedTags []model.Tag
+					for _, tg := range a.tags {
+						if a.projectTags[tg.ID] {
+							appliedTags = append(appliedTags, tg)
 						}
-
-						if len(appliedTags) > 0 {
-							gui.Row(c).FillWidth().Padding(2, 0, 0, 0).Gap(6).Wrap().AlignItems(gui.Center).Children(func() {
-								for _, tag := range appliedTags {
-									tg := tag
-									a.tintedTagChip(c, "ptag-"+tg.ID, tg, nil)
-								}
-							})
-						}
-					})
-
-				// Section 1: Sleek Moodboards Strip.
-				gui.Column(c).
-					FillWidth().
-					Padding(0, 0, 18, 0).
-					Gap(12).
-					BorderWidth(0, 0, 1, 0).
-					BorderColor(a.chromeHairline()).
-					Children(func() {
-						gui.Row(c).FillWidth().Gap(8).AlignItems(gui.Center).Children(func() {
-							a.sectionLabel(c, a.t("project.boards"))
-							if a.showSidebarCounts {
-								gui.Text(c, fmt.Sprintf("%d", len(a.boards))).FontSize(11).TextColor(a.pal.inkMuted)
-							}
-							gui.Spacer(c)
-							a.toolButton(c, "create-board-btn", nil, "+ "+a.t("project.newBoard"), false).
-								Padding(5, 10).
-								OnClick(func() {
-									a.createBoard()
-								})
-						})
-
-						if len(a.boards) == 0 {
-							gui.Row(c).
-								FillWidth().
-								Padding(18, 12).
-								Gap(10).
-								AlignItems(gui.Center).
-								Children(func() {
-									gui.Icon(c, iconBoard).Size(16, 16).TextColor(a.pal.inkFaint)
-									gui.Text(c, a.t("project.emptyBoardsHint")).FontSize(12).TextColor(a.pal.inkMuted)
-								})
-						} else {
-							gui.Row(c).FillWidth().Gap(12).Wrap().Children(func() {
-								for i, b := range a.boards {
-									a.boardCard(c, i, b)
-								}
-							})
-						}
-					})
-
-				// Section 2: Seamless Waterfall Masonry Assets.
-				gui.Column(c).FillWidth().Gap(12).Children(func() {
-					gui.Row(c).FillWidth().Gap(8).AlignItems(gui.Center).Children(func() {
-						a.sectionLabel(c, a.t("project.assets"))
-						if a.showSidebarCounts {
-							gui.Text(c, fmt.Sprintf("%d", len(filteredAssets))).FontSize(11).TextColor(a.pal.inkMuted)
-						}
-					})
-
-					if len(a.projectAssets) == 0 {
-						gui.Column(c).
-							FillWidth().
-							Padding(40, 20).
-							Gap(8).
-							Center().
-							Children(func() {
-								gui.Icon(c, iconImage).Size(22, 22).TextColor(a.pal.inkFaint)
-								gui.Text(c, a.t("project.emptyAssets")).FontSize(13).Bold()
-								gui.Text(c, a.t("project.emptyAssetsHint")).FontSize(12).TextColor(a.pal.inkMuted)
-							})
-					} else if len(filteredAssets) == 0 {
-						gui.Box(c).FillWidth().Padding(32).Center().Children(func() {
-							gui.Text(c, a.t("library.noMatch")).FontSize(12).TextColor(a.pal.inkSecondary)
-						})
-					} else {
-						a.projectAssetsWaterfall(c, filteredAssets, availW-56)
 					}
+					gui.Column().Key("proj-hero").
+						Style(s.Width(s.Fill), s.Padding(0, 0, 16, 0), s.Gap(8), s.BorderColor(a.chromeHairline()), s.BorderWidth(0, 0, 1, 0)).
+						Children(func() {
+							gui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+								gui.Text(a.project.Name).
+									Style(s.FontSize(20), s.FontWeight(s.Bold), s.LetterSpacing(-0.4), s.SingleLine(true), s.MinWidth(0))
+								gui.Spacer()
+								if a.searchQuery != "" || a.projSearchQuery != "" || a.projKindFilter != 0 {
+									a.toolButton("proj-filter-clear", iconX, a.t("common.clear"), false).
+										Style(s.Padding(4, 8)).
+										OnClick(func() {
+											a.searchQuery = ""
+											a.projSearchQuery = ""
+											a.projKindFilter = 0
+											a.applyFilters()
+										})
+								}
+							})
+
+							if a.project.Description != "" {
+								gui.Text(a.project.Description).
+									Style(s.MaxWidth(720), s.FontSize(12.5), s.TextColor(a.pal.inkSecondary), s.LineHeight(1.55))
+							}
+
+							if len(appliedTags) > 0 {
+								gui.Row().Style(s.Width(s.Fill), s.Padding(2, 0, 0, 0), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
+									for _, tag := range appliedTags {
+										tg := tag
+										a.tintedTagChip("ptag-"+tg.ID, tg, nil)
+									}
+								})
+							}
+						})
+
+					// Section 1: Sleek Moodboards Strip.
+					gui.Column().
+						Style(s.Width(s.Fill), s.Padding(0, 0, 18, 0), s.Gap(12), s.BorderColor(a.chromeHairline()), s.BorderWidth(0, 0, 1, 0)).
+						Children(func() {
+							gui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+								a.sectionLabel(a.t("project.boards"))
+								if a.showSidebarCounts {
+									gui.Textf("%d", len(a.boards)).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted))
+								}
+								gui.Spacer()
+								a.toolButton("create-board-btn", nil, "+ "+a.t("project.newBoard"), false).
+									Style(s.Padding(5, 10)).
+									OnClick(func() {
+										a.createBoard()
+									})
+							})
+
+							if len(a.boards) == 0 {
+								gui.Row().
+									Style(s.Width(s.Fill), s.Padding(18, 12), s.Gap(10), s.Align(s.Center)).
+									Children(func() {
+										gui.Icon(iconBoard).Style(s.Width(16), s.Height(16), s.TextColor(a.pal.inkFaint))
+										gui.Text(a.t("project.emptyBoardsHint")).Style(s.FontSize(12), s.TextColor(a.pal.inkMuted))
+									})
+							} else {
+								gui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Wrap(true)).Children(func() {
+									for i, b := range a.boards {
+										a.boardCard(i, b)
+									}
+								})
+							}
+						})
+
+					// Section 2: Seamless Waterfall Masonry Assets.
+					gui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+						gui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+							a.sectionLabel(a.t("project.assets"))
+							if a.showSidebarCounts {
+								gui.Textf("%d", len(filteredAssets)).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted))
+							}
+						})
+
+						if len(a.projectAssets) == 0 {
+							gui.Column().
+								Style(s.Width(s.Fill), s.Padding(40, 20), s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).
+								Children(func() {
+									gui.Icon(iconImage).Style(s.Width(22), s.Height(22), s.TextColor(a.pal.inkFaint))
+									gui.Text(a.t("project.emptyAssets")).Style(s.FontSize(13), s.FontWeight(s.Bold))
+									gui.Text(a.t("project.emptyAssetsHint")).Style(s.FontSize(12), s.TextColor(a.pal.inkMuted))
+								})
+						} else if len(filteredAssets) == 0 {
+							gui.Box().Style(s.Width(s.Fill), s.Padding(32), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								gui.Text(a.t("library.noMatch")).Style(s.FontSize(12), s.TextColor(a.pal.inkSecondary))
+							})
+						} else {
+							a.projectAssetsWaterfall(filteredAssets, availW-56)
+						}
+					})
 				})
 			})
 		})
@@ -290,7 +292,7 @@ func (a *App) filteredProjectAssets() []model.Asset {
 // projectAssetsWaterfall lays out referenced project assets in a true
 // aspect-ratio-preserving multi-column waterfall masonry grid respecting global
 // caption/extension/rating/thumbBg/grayscale settings.
-func (a *App) projectAssetsWaterfall(c *gui.Context, list []model.Asset, innerW float32) {
+func (a *App) projectAssetsWaterfall(list []model.Asset, innerW float32) {
 	if innerW < 320 {
 		innerW = 320
 	}
@@ -339,134 +341,128 @@ func (a *App) projectAssetsWaterfall(c *gui.Context, list []model.Asset, innerW 
 		colHeights[best] += imgH + capH + gap
 	}
 
-	gui.Row(c.Key("proj-waterfall")).FillWidth().Gap(gap).AlignItems(gui.Start).Children(func() {
+	gui.Row().Key("proj-waterfall").Style(s.Width(s.Fill), s.Gap(gap), s.Align(s.Start)).Children(func() {
 		for ci := 0; ci < cols; ci++ {
-			gui.Column(c.Key(fmt.Sprintf("proj-wf-col-%d", ci))).Grow(1).Gap(gap).Children(func() {
+			gui.Column().Key(fmt.Sprintf("proj-wf-col-%d", ci)).Style(s.Grow(1), s.Gap(gap)).Children(func() {
 				for _, entry := range buckets[ci] {
-					a.projectAssetWaterfallCard(c, entry.idx, entry.asset, entry.imgH)
+					a.projectAssetWaterfallCard(entry.idx, entry.asset, entry.imgH)
 				}
 			})
 		}
 	})
 }
 
-func (a *App) coloredTagChip(c *gui.Context, key string, tg model.Tag, active bool) gui.Element {
-	btn := gui.ButtonBase(c.Key(key)).Padding(5, 11).Gap(6).Radius(radiusPill).AlignItems(gui.Center)
-	targetBg := a.pal.surfaceMuted
-	targetFg := a.pal.inkSecondary
+func (a *App) coloredTagChip(key string, tg model.Tag, active bool) gui.Element {
+	bg := a.pal.surfaceMuted
+	fg := a.pal.inkSecondary
+	hoverBg := a.pal.surfaceActive
+	hoverFg := a.pal.ink
 	if active {
-		targetBg = a.pal.controlOn
-		targetFg = a.pal.controlGlyph
+		bg = a.pal.controlOn
+		fg = a.pal.controlGlyph
+		hoverBg = bg
+		hoverFg = fg
 	}
-	scale := float32(1)
-	if btn.Pressed() {
-		scale = 0.96
-	} else if btn.Hovered() && !active {
-		targetFg = a.pal.ink
-		targetBg = a.pal.surfaceActive
-	}
-	bg := btn.AnimateColor("bg", targetBg, animFast)
-	fg := btn.AnimateColor("fg", targetFg, animFast)
-	btn.Background(bg).TextColor(fg).AnimatePose(gui.Pose{Scale: scale}, springResponsive).Children(func() {
+	btn := gui.ButtonBase().Key(key).
+		Style(
+			s.Padding(5, 11), s.Gap(6), s.Radius(radiusPill), s.Align(s.Center),
+			s.Background(bg), s.TextColor(fg),
+			s.Hover(s.Background(hoverBg), s.TextColor(hoverFg)),
+			s.Pressed(s.Scale(0.96)),
+			gui.Animate(&gui.Transition{Animation: springResponsive, Colors: true, Pose: true}),
+		)
+	btn.Children(func() {
 		if col, ok := a.effectiveTagColor(tg.ID); ok {
-			gui.Box(c).Size(7, 7).Radius(radiusPill).Background(col)
+			gui.Box().Style(s.Width(7), s.Height(7), s.Radius(radiusPill), s.Background(col))
 		} else if active {
-			gui.Icon(c, iconCheck).Size(11, 11)
+			gui.Icon(iconCheck).Style(s.Width(11), s.Height(11))
 		}
-		gui.Text(c, tg.Name).FontSize(12).SingleLine()
+		gui.Text(tg.Name).Style(s.FontSize(12), s.SingleLine(true))
 	})
 	return btn
 }
 
 // tintedTagChip renders a sleek translucent tinted tag badge with a delicate
 // matching border and an optional inline remove ("×") button.
-func (a *App) tintedTagChip(c *gui.Context, key string, tg model.Tag, onRemove func()) {
+func (a *App) tintedTagChip(key string, tg model.Tag, onRemove func()) {
 	bg := a.pal.surfaceMuted
-	border := gui.RGBA(255, 255, 255, 0.14)
+	border := s.RGBA(255, 255, 255, 0.14)
 	if !a.dark {
-		border = gui.RGBA(24, 24, 27, 0.16)
+		border = s.RGBA(24, 24, 27, 0.16)
 	}
 	if col, ok := a.effectiveTagColor(tg.ID); ok {
 		alphaBg := float32(0.17)
 		if !a.dark {
 			alphaBg = 0.12
 		}
-		bg = gui.RGBA(col.R, col.G, col.B, alphaBg)
-		border = gui.RGBA(col.R, col.G, col.B, 0.45)
+		bg = s.RGBA(col.R, col.G, col.B, alphaBg)
+		border = s.RGBA(col.R, col.G, col.B, 0.45)
 	}
-	gui.Row(c.Key(key)).
-		Padding(4, 9).
-		Gap(6).
-		Radius(8).
-		Background(bg).
-		Border(1, border).
-		AlignItems(gui.Center).
+	gui.Row().Key(key).
+		Style(s.Padding(4, 9), s.Gap(6), s.Radius(8), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center)).
 		Children(func() {
-			gui.Text(c, tg.Name).FontSize(12).Bold().TextColor(a.pal.ink).SingleLine()
+			gui.Text(tg.Name).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.ink), s.SingleLine(true))
 			if onRemove != nil {
-				rmBtn := gui.ButtonBase(c.Key(key+"-rm")).
-					Size(16, 16).
-					Radius(4).
-					Center().
+				gui.ButtonBase().Key(key+"-rm").
+					Style(
+						s.Width(16), s.Height(16), s.Radius(4), s.Align(s.Center), s.Justify(s.Center),
+						s.TextColor(a.pal.inkSecondary),
+						s.Hover(s.TextColor(a.pal.ink)),
+						s.Pressed(s.TextColor(a.pal.ink)),
+					).
 					Tooltip(a.t("common.delete")).
-					OnClick(onRemove)
-				fg := a.pal.inkSecondary
-				if rmBtn.Hovered() || rmBtn.Pressed() {
-					fg = a.pal.ink
-				}
-				rmBtn.TextColor(fg).Children(func() {
-					gui.Icon(c, iconX).Size(10, 10)
-				})
+					OnClick(onRemove).
+					Children(func() {
+						gui.Icon(iconX).Style(s.Width(10), s.Height(10))
+					})
 			}
 		})
 }
 
 // boardCard renders a live miniature preview of the board's actual canvas
 // placements (images, rotations, text blocks, and dot grid) instead of a generic box.
-func (a *App) boardCard(c *gui.Context, index int, board model.Board) {
+func (a *App) boardCard(index int, board model.Board) {
 	items := a.boardPlacements[board.ID]
 	count := len(items)
 	if count == 0 {
 		count = a.boardCounts[board.ID]
 	}
 
-	card := gui.Column(c.Key("board-card-" + board.ID)).
-		Width(236).
-		Radius(radiusControl).
-		Border(1, a.chromeHairline()).
-		Clip()
+	hovered := gui.NewSignal(false)
+	card := gui.Column().Key("board-card-"+board.ID).
+		Style(
+			s.Width(236), s.Radius(radiusControl),
+			s.BorderWidth(1), s.BorderColor(a.chromeHairline()), s.Overflow(s.Clip),
+			s.Background(a.pal.surface),
+			s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Color: a.pal.shadowResting}),
+			s.Hover(
+				s.Background(a.pal.surfaceMuted),
+				s.Y(-2),
+				s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Color: a.pal.shadowRaised}),
+			),
+			gui.Animate(&gui.Transition{Animation: springGentle, Colors: true, Shadow: true, Pose: true}),
+		).
+		OnHover(hovered.Set)
 
 	card.PopoverMenu(func(m *gui.Menu) {
-		if a.menuItem(m, iconBoard, a.t("project.openBoard"), "", false).Chosen() {
+		a.styleMenu(m)
+		a.menuItem(m, iconBoard, a.t("project.openBoard"), "", false).OnClick(func() {
 			a.openBoard(board)
-		}
+		})
 		m.Separator()
-		if a.menuItem(m, iconTrash, a.t("project.deleteBoard"), "Del", true).Chosen() {
+		a.menuItem(m, iconTrash, a.t("project.deleteBoard"), "Del", true).OnClick(func() {
 			a.deleteBoardPrompt(board)
-		}
-	}, a.popoverMenuOpts())
+		})
+	})
 
-	hovered := card.Hovered()
-	targetBg := a.pal.surface
-	liftY := float32(0)
-	shadow := a.pal.shadowResting
-	if hovered {
-		targetBg = a.pal.surfaceMuted
-		liftY = -2
-		shadow = a.pal.shadowRaised
+	if a.shouldRevealCard(a.revealGen, "pboard-"+board.ID) {
+		applyCardBlurFade(card, board.ID, time.Duration(min(index, 6))*arcStaggerItem)
 	}
-	card.Background(card.AnimateColor("bg", targetBg, animFast)).
-		Shadow(0, 4, 14, 0, shadow).
-		AnimatePose(gui.Pose{Y: liftY}, springGentle)
-	applyCardBlurFade(card, board.ID, time.Duration(min(index, 6))*arcStaggerItem)
 
 	card.Children(func() {
 		// Live miniature moodboard preview canvas (click anywhere to open board).
-		preview := gui.ButtonBase(c.Key("open-b-" + board.ID)).
-			FillWidth().
-			Height(134).
-			Clip().
-			Background(a.pal.paper).
+		preview := gui.ButtonBase().Key("open-b-"+board.ID).
+			Style(s.Width(s.Fill), s.Height(134), s.Overflow(s.Clip), s.Background(a.pal.paper)).
 			Label(board.Name).
 			OnClick(func() {
 				a.openBoard(board)
@@ -478,31 +474,26 @@ func (a *App) boardCard(c *gui.Context, index int, board model.Board) {
 
 		preview.Children(func() {
 			if len(items) == 0 {
-				gui.Column(c).Fill().Center().Gap(5).Children(func() {
-					gui.Icon(c, iconBoard).Size(18, 18).TextColor(a.pal.inkFaint)
-					gui.Text(c, a.t("project.boardBlank")).FontSize(11).TextColor(a.pal.inkMuted)
+				gui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(5)).Children(func() {
+					gui.Icon(iconBoard).Style(s.Width(18), s.Height(18), s.TextColor(a.pal.inkFaint))
+					gui.Text(a.t("project.boardBlank")).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted))
 				})
 			}
 		})
 
 		// Sleek single-line footer with hover-revealed delete icon.
-		gui.Row(c).
-			FillWidth().
-			Padding(8, 10).
-			Gap(6).
-			AlignItems(gui.Center).
-			BorderWidth(1, 0, 0, 0).
-			BorderColor(a.chromeHairline()).
+		gui.Row().
+			Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(6), s.Align(s.Center), s.BorderColor(a.chromeHairline()), s.BorderWidth(1, 0, 0, 0)).
 			Children(func() {
-				gui.Text(c, board.Name).FontSize(12.5).Bold().Grow(1).SingleLine().MinWidth(0)
+				gui.Text(board.Name).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.Grow(1), s.SingleLine(true), s.MinWidth(0))
 				if a.showSidebarCounts {
-					gui.Text(c, fmt.Sprintf("%d", count)).FontSize(11).TextColor(a.pal.inkMuted).SingleLine()
+					gui.Textf("%d", count).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
 				}
-				if hovered {
-					a.miniHeaderButton(c, "del-b-"+board.ID, iconTrash, a.t("project.deleteBoard"), false).OnClick(func() {
+				gui.Show(hovered.Get, func() {
+					a.miniHeaderButton("del-b-"+board.ID, iconTrash, a.t("project.deleteBoard"), false).OnClick(func() {
 						a.deleteBoardPrompt(board)
 					})
-				}
+				})
 			})
 	})
 }
@@ -596,14 +587,14 @@ func (a *App) paintBoardMiniPreview(p *gui.Painter, r gui.Rect, items []model.Pl
 			if dh < 6 {
 				dh = 6
 			}
-			p.Transform(gui.Rotation(float32(w.Rot)), cx, cy, func() {
+			p.Transform(gui.Rotation(float32(w.Rot)).Around(cx, cy), func() {
 				rect := gui.Rect{X: cx - dw/2, Y: cy - dh/2, W: dw, H: dh}
 				switch it.Kind {
 				case model.KindText:
-					p.Fill(rect, gui.RGBA(a.ink.R, a.ink.G, a.ink.B, 0.14), 3)
+					p.Fill(rect, s.RGBA(a.ink.R, a.ink.G, a.ink.B, 0.14), 3)
 					barW := rect.W * 0.65
 					if barW > 4 {
-						p.Fill(gui.Rect{X: rect.X + 4, Y: rect.Y + rect.H/2 - 1.5, W: barW, H: 3}, gui.RGBA(a.ink.R, a.ink.G, a.ink.B, 0.45), 1.5)
+						p.Fill(gui.Rect{X: rect.X + 4, Y: rect.Y + rect.H/2 - 1.5, W: barW, H: 3}, s.RGBA(a.ink.R, a.ink.G, a.ink.B, 0.45), 1.5)
 					}
 				default:
 					if bm := a.requestCardBitmap(a.assetByID[it.AssetID]); bm != nil {
@@ -631,155 +622,159 @@ func (a *App) deleteBoardPrompt(board model.Board) {
 	})
 }
 
-func (a *App) projectAssetWaterfallCard(c *gui.Context, index int, item model.Asset, imgH float32) {
-	services := c.Services()
+func (a *App) projectAssetWaterfallCard(index int, item model.Asset, imgH float32) {
+	c := gui.Current()
 	name := a.assetName(item)
 	ext := a.assetExt(item)
 
-	card := gui.Column(c.Key("pref-" + item.ID)).
-		FillWidth().
-		Radius(radiusControl).
-		Clip()
+	hovered := gui.NewSignal(false)
+	card := gui.Column().Key("pref-"+item.ID).
+		Style(
+			s.Width(s.Fill), s.Radius(radiusControl), s.Overflow(s.Clip),
+			s.Background(a.pal.surface),
+			s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Color: a.pal.shadowResting}),
+			s.Hover(
+				s.Background(a.pal.surfaceMuted),
+				s.Y(-3),
+				s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Color: a.pal.shadowRaised}),
+			),
+			gui.Animate(&gui.Transition{Animation: springGentle, Colors: true, Shadow: true, Pose: true}),
+		).
+		OnHover(hovered.Set)
 
 	card.PopoverMenu(func(m *gui.Menu) {
+		a.styleMenu(m)
 		if u := normalizeWebURL(item.SourceURL); u != "" {
-			if a.menuItem(m, iconLink, a.t("webimport.openPage"), "", false).Chosen() {
-				services.OpenURL(u)
-			}
+			a.menuItem(m, iconLink, a.t("webimport.openPage"), "", false).OnClick(func() {
+				c.OpenURL(u)
+			})
 		}
-		if a.menuItem(m, iconImage, a.t("library.preview"), "Space", false).Chosen() {
+		a.menuItem(m, iconImage, a.t("library.preview"), "Space", false).OnClick(func() {
 			a.openPreview(item)
-		}
+		})
 		if !item.Missing && item.Path != "" {
-			if a.menuItem(m, iconExternal, a.t("common.openFile"), "", false).Chosen() {
+			a.menuItem(m, iconExternal, a.t("common.openFile"), "", false).OnClick(func() {
 				_ = openLocalFile(item.Path)
-			}
-			if a.menuItem(m, iconFolder, a.t("common.revealFile"), "", false).Chosen() {
+			})
+			a.menuItem(m, iconFolder, a.t("common.revealFile"), "", false).OnClick(func() {
 				_ = revealLocalFile(item.Path)
-			}
+			})
 		}
-		if a.menuItem(m, iconCopy, a.t("common.copyPath"), "", false).Chosen() {
-			services.WriteClipboard(item.Path)
+		a.menuItem(m, iconCopy, a.t("common.copyPath"), "", false).OnClick(func() {
+			c.Clipboard().SetText(item.Path)
 			a.notify(a.t("common.copied"))
-		}
+		})
 		m.Separator()
 		a.menuSub(m, iconChecker, a.t("view.thumbBg"), func(sm *gui.Menu) {
-			if a.menuRadio(sm, a.t("view.thumbBgNone"), a.thumbBg == "").Chosen() {
+			a.menuRadio(sm, a.t("view.thumbBgNone"), a.thumbBg == "").OnClick(func() {
 				a.setThumbBg("")
-			}
+				a.bumpProj()
+			})
 			sm.Separator()
-			if a.menuRadio(sm, a.t("view.thumbBgBlack"), a.thumbBg == "black").Chosen() {
+			a.menuRadio(sm, a.t("view.thumbBgBlack"), a.thumbBg == "black").OnClick(func() {
 				a.setThumbBg("black")
-			}
-			if a.menuRadio(sm, a.t("view.thumbBgGray"), a.thumbBg == "gray").Chosen() {
+				a.bumpProj()
+			})
+			a.menuRadio(sm, a.t("view.thumbBgGray"), a.thumbBg == "gray").OnClick(func() {
 				a.setThumbBg("gray")
-			}
-			if a.menuRadio(sm, a.t("view.thumbBgWhite"), a.thumbBg == "white").Chosen() {
+				a.bumpProj()
+			})
+			a.menuRadio(sm, a.t("view.thumbBgWhite"), a.thumbBg == "white").OnClick(func() {
 				a.setThumbBg("white")
-			}
-			if a.menuRadio(sm, a.t("view.thumbBgChecker"), a.thumbBg == "checker").Chosen() {
+				a.bumpProj()
+			})
+			a.menuRadio(sm, a.t("view.thumbBgChecker"), a.thumbBg == "checker").OnClick(func() {
 				a.setThumbBg("checker")
-			}
+				a.bumpProj()
+			})
 		})
 		grayMark := ""
 		if a.grayscalePreview {
 			grayMark = "✓ "
 		}
-		if a.menuItem(m, iconContrast, grayMark+a.t("view.grayscale"), a.shortcutLabel("grayscale"), false).Chosen() {
+		a.menuItem(m, iconContrast, grayMark+a.t("view.grayscale"), a.shortcutLabel("grayscale"), false).OnClick(func() {
 			a.grayscalePreview = !a.grayscalePreview
 			a.syncConfigFromState()
-		}
+			a.bumpProj()
+			a.bumpLib()
+		})
 		m.Separator()
-		if a.menuItem(m, iconTrash, a.t("project.unreference"), a.shortcutLabel("delete_asset"), true).Chosen() {
+		a.menuItem(m, iconTrash, a.t("project.unreference"), a.shortcutLabel("delete_asset"), true).OnClick(func() {
 			a.unreferencePrompt(item)
-		}
-	}, a.popoverMenuOpts())
+		})
+	})
 
-	hovered := card.Hovered()
-	targetBg := a.pal.surface
-	liftY := float32(0)
-	imgScale := float32(1)
-	shadow := a.pal.shadowResting
-	if hovered {
-		targetBg = a.pal.surfaceMuted
-		liftY = -3
-		imgScale = 1.035
-		shadow = a.pal.shadowRaised
+	if a.shouldRevealCard(a.revealGen, "proj-"+item.ID) {
+		applyCardBlurFade(card, item.ID, time.Duration(min(index, 6))*arcStaggerItem)
 	}
-	card.Background(card.AnimateColor("bg", targetBg, animFast)).
-		Shadow(0, 4, 14, 0, shadow).
-		AnimatePose(gui.Pose{Y: liftY}, springGentle)
-	applyCardBlurFade(card, item.ID, time.Duration(min(index, 6))*arcStaggerItem)
 
+	bmSig := a.cardBitmapSignal(item)
 	card.Children(func() {
-		thumb := gui.ButtonBase(c.Key("pref-open-"+item.ID)).
-			FillWidth().
-			Height(imgH).
-			Clip().
-			Center().
+		thumb := gui.ButtonBase().Key("pref-open-"+item.ID).
+			Style(s.Width(s.Fill), s.Height(imgH), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center)).
 			OnClick(func() {
 				if u := normalizeWebURL(item.SourceURL); item.IsBookmark && u != "" {
-					services.OpenURL(u)
+					c.OpenURL(u)
 				} else {
 					a.openPreview(item)
 				}
 			})
 		a.applyThumbBg(thumb, a.pal.surfaceMuted, 10)
 		thumb.Children(func() {
-			if bm := a.requestCardBitmap(item); bm != nil {
-				imgEl := gui.Image(c, bm).Fit(gui.Cover).Fill().AnimatePose(gui.Pose{Scale: imgScale}, springGentle)
-				if a.grayscalePreview {
-					imgEl.Grayscale()
+			gui.Dynamic(func() {
+				if bm := bmSig.Get(); bm != nil {
+					gui.Image(bm).Fit(gui.Cover).Grayscale(a.grayscalePreview).
+						Style(
+							s.Width(s.Fill), s.Height(s.Fill),
+							s.Scale(func() float32 {
+								if hovered.Get() {
+									return 1.035
+								}
+								return 1
+							}),
+							gui.Animate(&gui.Transition{Animation: springGentle, Pose: true}),
+						)
+				} else {
+					gui.Text(ext).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.inkMuted))
 				}
-			} else {
-				gui.Text(c, ext).FontSize(11).Bold().TextColor(a.pal.inkMuted)
-			}
+			})
 			if item.IsBookmark && item.SourceURL != "" {
 				host := shortWebHost(item.SourceURL)
 				if host == "" {
 					host = a.t("webimport.badge")
 				}
-				gui.Row(c).
-					Absolute().
-					Bottom(8).
-					Left(8).
-					Padding(3, 8).
-					Gap(4).
-					Radius(radiusPill).
-					Background(gui.RGBA(18, 18, 22, 0.84)).
-					AlignItems(gui.Center).
+				gui.Row().
+					Style(s.Position(s.Absolute), s.Bottom(8), s.Left(8), s.Padding(3, 8), s.Gap(4), s.Radius(radiusPill), s.Background(s.RGBA(18, 18, 22, 0.84)), s.Align(s.Center)).
 					Children(func() {
-						gui.Icon(c, iconGlobe).Size(11, 11).TextColor(gui.Hex("#FAFAFA"))
-						gui.Text(c, host).FontSize(10).Bold().TextColor(gui.Hex("#FAFAFA")).SingleLine().MaxWidth(130)
+						gui.Icon(iconGlobe).Style(s.Width(11), s.Height(11), s.TextColor(s.Hex("#FAFAFA")))
+						gui.Text(host).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(s.Hex("#FAFAFA")), s.SingleLine(true), s.MaxWidth(130))
 					})
 			}
-			if hovered {
-				gui.ButtonBase(c.Key("unref-"+item.ID)).
-					Absolute().
-					Top(8).
-					Right(8).
-					Size(24, 24).
-					Radius(radiusPill).
-					Background(gui.RGBA(18, 18, 22, 0.78)).
-					TextColor(gui.Hex("#FAFAFA")).
-					Center().
+			gui.Show(hovered.Get, func() {
+				gui.ButtonBase().Key("unref-"+item.ID).
+					Style(
+						s.Position(s.Absolute), s.Top(8), s.Right(8),
+						s.Width(24), s.Height(24), s.Radius(radiusPill),
+						s.Background(s.RGBA(18, 18, 22, 0.78)), s.TextColor(s.Hex("#FAFAFA")),
+						s.Align(s.Center), s.Justify(s.Center),
+					).
 					Tooltip(a.t("project.unreference")).
 					OnClick(func() {
 						a.unreferencePrompt(item)
 					}).
 					Children(func() {
-						gui.Icon(c, iconX).Size(12, 12)
+						gui.Icon(iconX).Style(s.Width(12), s.Height(12))
 					})
-			}
+			})
 		})
 
 		if a.showCardCaption {
-			gui.Row(c).FillWidth().Gap(6).AlignItems(gui.Center).Padding(7, 10).Children(func() {
-				gui.Text(c, name).Grow(1).FontSize(12).Bold().TextColor(a.pal.ink).SingleLine().MinWidth(0)
+			gui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Padding(7, 10)).Children(func() {
+				gui.Text(name).Style(s.Grow(1), s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.ink), s.SingleLine(true), s.MinWidth(0))
 				if a.showCardRating && item.Rating > 0 {
-					gui.Text(c, fmt.Sprintf("★%d", item.Rating)).FontSize(10).TextColor(a.pal.inkSecondary).SingleLine()
+					gui.Textf("★%d", item.Rating).Style(s.FontSize(10), s.TextColor(a.pal.inkSecondary), s.SingleLine(true))
 				} else if a.showCardExt {
-					gui.Text(c, ext).FontSize(10).TextColor(a.pal.inkMuted).SingleLine()
+					gui.Text(ext).Style(s.FontSize(10), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
 				}
 			})
 		}

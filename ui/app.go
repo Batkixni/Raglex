@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 
@@ -92,6 +93,7 @@ var storageModes = []string{
 
 // App is the state of the single window. The view reads it on the main thread.
 type App struct {
+	reactiveState
 	cfg       config.Config
 	lang      string
 	themeMode string // "auto", "light", "dark"
@@ -103,9 +105,9 @@ type App struct {
 	screen screen
 	status string
 
-	lib      *library.Library
-	projects *project.Store
-	thumbs   *thumbnail.Service
+	lib                   *library.Library
+	projects              *project.Store
+	thumbs                *thumbnail.Service
 	watch                 *watcher.Watcher
 	ffmpeg                bool
 	ffmpegSource          string
@@ -138,13 +140,13 @@ type App struct {
 	canRestore  bool
 
 	// Cached catalog data updated in reload() so View never hits bbolt per frame.
-	tags               []model.Tag
-	tagByID            map[string]model.Tag
-	tagChildren        map[string][]model.Tag
-	tagRecursiveCounts map[string]int
-	expandedTags       map[string]bool
-	allAssets          []model.Asset
-	allAssetIdx        map[string]int
+	tags                  []model.Tag
+	tagByID               map[string]model.Tag
+	tagChildren           map[string][]model.Tag
+	tagRecursiveCounts    map[string]int
+	expandedTags          map[string]bool
+	allAssets             []model.Asset
+	allAssetIdx           map[string]int
 	assets                []model.Asset
 	assetIdx              map[string]int
 	assetByID             map[string]model.Asset
@@ -167,24 +169,24 @@ type App struct {
 	boardPlacements       map[string][]model.Placement
 
 	// Navigation, search, sort, multi-select & library display state.
-	sidebarBrowseMode string // "", "folders", "tags"
-	tagID             string
-	folderID          string
-	navFilter         string // "", "untagged", "uncategorized", "recent", "random", "missing"
-	searchQuery     string
-	searchHandle    gui.Handle
-	kindFilter      int
-	minRating       int
-	sortBy          int
-	layoutMode      string // "bento", "masonry", "grid"
-	grid            gui.GridState
-	bentoScroll     gui.ScrollState
-	masonryScroll   gui.ScrollState
-	boardTrayScroll gui.ScrollState
-	bitmapFailed    map[string]bool
-	layoutGen       uint64
-	masonryCache    masonryLayoutCache
-	bentoCache      bentoLayoutCache
+	sidebarBrowseMode   string // "", "folders", "tags"
+	tagID               string
+	folderID            string
+	navFilter           string // "", "untagged", "uncategorized", "recent", "random", "missing"
+	searchQuery         string
+	searchEl            gui.Element
+	kindFilter          int
+	minRating           int
+	sortBy              int
+	layoutMode          string // "bento", "masonry", "grid"
+	gridScroll          *gui.ScrollState
+	bentoScroll         *gui.ScrollState
+	masonryScroll       *gui.ScrollState
+	boardTrayScroll     *gui.ScrollState
+	bitmapFailed        map[string]bool
+	layoutGen           uint64
+	masonryCache        masonryLayoutCache
+	bentoCache          bentoLayoutCache
 	reflowAnchorID      string
 	reflowAnchorOffsetY float32
 	reflowAnchorViewH   float32
@@ -194,65 +196,65 @@ type App struct {
 	gridLastCols        int
 	gridLastGen         uint64
 	gridReflowGrace     int
-	assetIndex      int
-	anchorIndex     int
-	selectedIDs     map[string]bool
-	multiSelectMode bool
-	cardBounds      map[string]gui.Rect
-	stageBounds     gui.Rect
-	marqueeActive   bool
-	marqueeDragging bool
-	marqueeX0       float32
-	marqueeY0       float32
-	marqueeX1       float32
-	marqueeY1       float32
-	marqueeAdditive bool
-	marqueeBase     map[string]bool
-	cardSize        float64
-	inspectorOpen   bool
-	filterBarOpen   bool
-	revealGen       int
-	storageMode     int
-	importing       bool
-	importStage     string // "scanning", "importing", "canceling"
-	importDone      int
-	importTotal     int
-	importAdded     int
-	importExisting  int
-	importFailed    int
-	importCurrent   string
-	importCancel    context.CancelFunc
+	assetIndex          int
+	anchorIndex         int
+	selectedIDs         map[string]bool
+	multiSelectMode     bool
+	cardBounds          map[string]gui.Rect
+	stageBounds         gui.Rect
+	marqueeActive       bool
+	marqueeDragging     bool
+	marqueeX0           float32
+	marqueeY0           float32
+	marqueeX1           float32
+	marqueeY1           float32
+	marqueeAdditive     bool
+	marqueeBase         map[string]bool
+	cardSize            float64
+	inspectorOpen       bool
+	filterBarOpen       bool
+	revealGen           int
+	storageMode         int
+	importing           bool
+	importStage         string // "scanning", "importing", "canceling"
+	importDone          int
+	importTotal         int
+	importAdded         int
+	importExisting      int
+	importFailed        int
+	importCurrent       string
+	importCancel        context.CancelFunc
 
 	// Tag management popup & edit modal state.
-	tagManagerOpen   bool
-	sidebarFilter    string
-	tagSearch        string
-	newRootTagName   string
-	newRootTagColor  string
-	newChildParentID string
-	newChildTagName  string
-	editTagOpen        bool
-	editTagID          string
-	editTagName        string
-	editTagParentID    string
-	editTagColor       string
-	newFolderOpen      bool
-	newFolderName      string
-	newFolderParentID  string
-	editFolderOpen         bool
-	editFolderID           string
-	editFolderName         string
-	editFolderParentID     string
-	editFolderColor        string
-	delFolderOpen          bool
-	delFolderID            string
-	delFolderIncludeSubs   bool
-	batchDelFoldersOpen    bool
-	batchDelFolderIDs      map[string]bool
-	batchDelIncludeSubs    bool
-	delAssetOpen           bool
-	delAssetIDs            []string
-	delAssetPermanent      bool
+	tagManagerOpen       bool
+	sidebarFilter        string
+	tagSearch            string
+	newRootTagName       string
+	newRootTagColor      string
+	newChildParentID     string
+	newChildTagName      string
+	editTagOpen          bool
+	editTagID            string
+	editTagName          string
+	editTagParentID      string
+	editTagColor         string
+	newFolderOpen        bool
+	newFolderName        string
+	newFolderParentID    string
+	editFolderOpen       bool
+	editFolderID         string
+	editFolderName       string
+	editFolderParentID   string
+	editFolderColor      string
+	delFolderOpen        bool
+	delFolderID          string
+	delFolderIncludeSubs bool
+	batchDelFoldersOpen  bool
+	batchDelFolderIDs    map[string]bool
+	batchDelIncludeSubs  bool
+	delAssetOpen         bool
+	delAssetIDs          []string
+	delAssetPermanent    bool
 
 	// Inspector persistent bound state (avoids local-variable loss on rebuild).
 	inspectorAssetID  string
@@ -265,8 +267,8 @@ type App struct {
 	inspectorSrcURL   string
 	inspectorSrcTitle string
 	inspectorMetaID   string
-	inspFileMenuOpen       bool
-	inspFilePrevMode       bool
+	inspFileMenuOpen  bool
+	inspFilePrevMode  bool
 
 	// Stage 12: Batch Rename & Batch Export modals.
 	renameOpen       bool
@@ -442,13 +444,13 @@ type App struct {
 	settingsPrevTab      int
 	shortcuts            map[string]string
 	recordingShortcutID  string
-	showSidebarCounts   bool
-	showSidebarUntagged bool
-	showSidebarRecent   bool
-	showSidebarRandom   bool
-	showSidebarMissing  bool
-	showSidebarTagMgr   bool
-	showTagColors       bool
+	showSidebarCounts    bool
+	showSidebarUntagged  bool
+	showSidebarRecent    bool
+	showSidebarRandom    bool
+	showSidebarMissing   bool
+	showSidebarTagMgr    bool
+	showTagColors        bool
 	showCardCaption      bool
 	showCardExt          bool
 	showCardRating       bool
@@ -550,7 +552,7 @@ type App struct {
 	projSearchQuery        string
 	projKindFilter         int
 	boards                 []model.Board
-	referenceMode bool
+	referenceMode          bool
 
 	// Inline & modal creation/editing forms.
 	newTagOpen     bool
@@ -638,11 +640,11 @@ type App struct {
 
 	dark   bool
 	pal    palette
-	paper  gui.Color
-	ink    gui.Color
-	accent gui.Color
-	muted  gui.Color
-	line   gui.Color
+	paper  style.Color
+	ink    style.Color
+	accent style.Color
+	muted  style.Color
+	line   style.Color
 }
 
 // dbStatsInfo holds live disk & catalog metrics shown in Database Preferences.
@@ -662,63 +664,63 @@ type dbStatsInfo struct {
 // preference is loaded.
 func NewApp() *App {
 	return &App{
-		lang:                 i18n.Default(),
-		themeMode:            "auto",
-		layoutMode:           layoutBento,
-		screen:               screenWelcome,
-		shareFiles:           true,
-		showSidebarCounts:    true,
-		showSidebarUntagged:  true,
-		showSidebarRecent:    true,
-		showSidebarRandom:    true,
-		showSidebarMissing:   true,
-		showSidebarTagMgr:    true,
-		showTagColors:        true,
-		autoSync:             true,
-		syncIncludeUncat:     true,
-		syncExcludeFolders:   map[string]bool{},
-		collabLocalMap:       map[string]string{},
-		accountQuotaBytes:    20 << 30,
-		showCardCaption:      true,
-		showCardExt:          true,
-		showCardRating:       true,
-		previewVideoVol:      1.0,
-		previewVideoRate:     1.0,
-		refWinBgOpacity:      0.88,
-		refWinImgOpacity:     1.0,
-		boardShowMinimap:     true,
-		boardStrokeColor:     "#FF5C33",
-		boardStrokeWidth:     3.0,
-		glassOpacity:         0.85,
-		autoSelectImported:   true,
-		autoTagOnImport:      true,
-		ignoreHiddenOnImport: true,
-		importRecursive:      true,
-		notifyDuplicates:     true,
-		backupBeforeDelete:   true,
-		webImportAutoTag:     true,
-		webImportAutoStack:   true,
-		previewLoop:          true,
-		onboardingDone:       true,
-		assetIndex:           -1,
-		anchorIndex:          -1,
-		selectedIDs:          map[string]bool{},
-		cardBounds:           map[string]gui.Rect{},
-		cardSize:             184,
-		inspectorOpen:        true,
-		filterBarOpen:        false,
-		boardDrawerOpen:      true,
-		boardInspectorOpen:   true,
-		bitmaps:              map[string]*gui.Bitmap{},
-		bitmapSem:            make(chan struct{}, 6),
-		bitmapWake:           make(chan struct{}, 1),
-		bitmapGen:            map[string]uint64{},
-		bitmapPaths:          map[string]string{},
-		loading:              map[string]bool{},
-		queued:               map[string]bool{},
-		allAssetIdx:          map[string]int{},
-		assetIdx:             map[string]int{},
-		assetSearchKey:       map[string]string{},
+		lang:                  i18n.Default(),
+		themeMode:             "auto",
+		layoutMode:            layoutBento,
+		screen:                screenWelcome,
+		shareFiles:            true,
+		showSidebarCounts:     true,
+		showSidebarUntagged:   true,
+		showSidebarRecent:     true,
+		showSidebarRandom:     true,
+		showSidebarMissing:    true,
+		showSidebarTagMgr:     true,
+		showTagColors:         true,
+		autoSync:              true,
+		syncIncludeUncat:      true,
+		syncExcludeFolders:    map[string]bool{},
+		collabLocalMap:        map[string]string{},
+		accountQuotaBytes:     20 << 30,
+		showCardCaption:       true,
+		showCardExt:           true,
+		showCardRating:        true,
+		previewVideoVol:       1.0,
+		previewVideoRate:      1.0,
+		refWinBgOpacity:       0.88,
+		refWinImgOpacity:      1.0,
+		boardShowMinimap:      true,
+		boardStrokeColor:      "#FF5C33",
+		boardStrokeWidth:      3.0,
+		glassOpacity:          0.85,
+		autoSelectImported:    true,
+		autoTagOnImport:       true,
+		ignoreHiddenOnImport:  true,
+		importRecursive:       true,
+		notifyDuplicates:      true,
+		backupBeforeDelete:    true,
+		webImportAutoTag:      true,
+		webImportAutoStack:    true,
+		previewLoop:           true,
+		onboardingDone:        true,
+		assetIndex:            -1,
+		anchorIndex:           -1,
+		selectedIDs:           map[string]bool{},
+		cardBounds:            map[string]gui.Rect{},
+		cardSize:              184,
+		inspectorOpen:         true,
+		filterBarOpen:         false,
+		boardDrawerOpen:       true,
+		boardInspectorOpen:    true,
+		bitmaps:               map[string]*gui.Bitmap{},
+		bitmapSem:             make(chan struct{}, 6),
+		bitmapWake:            make(chan struct{}, 1),
+		bitmapGen:             map[string]uint64{},
+		bitmapPaths:           map[string]string{},
+		loading:               map[string]bool{},
+		queued:                map[string]bool{},
+		allAssetIdx:           map[string]int{},
+		assetIdx:              map[string]int{},
+		assetSearchKey:        map[string]string{},
 		tagByID:               map[string]model.Tag{},
 		tagChildren:           map[string][]model.Tag{},
 		tagRecursiveCounts:    map[string]int{},
@@ -730,29 +732,29 @@ func NewApp() *App {
 		assetFolders:          map[string][]model.Folder{},
 		expandedFolders:       map[string]bool{},
 		assetByID:             map[string]model.Asset{},
-		assetTags:            map[string][]model.Tag{},
-		tagCounts:            map[string]int{},
-		projectTags:          map[string]bool{},
-		boardCounts:          map[string]int{},
-		boardPlacements:      map[string][]model.Placement{},
-		newProjTags:          map[string]bool{},
-		stackByID:            map[string]model.Stack{},
-		stackVisibleCounts:   map[string]int{},
-		previewSVGChecker:    true,
-		previewFontSize:      44,
-		previewAudioVol:      0.85,
-		refWinPinned:         true,
-		refWinOpacity:        0.96,
-		refWinZoom:           1,
-		sidebarOpen:          true,
-		sidebarWidth:         240,
-		inspectorWidth:       316,
-		libraryPercent:       74,
-		autoCheckUpdates:     true,
-		updateBetaChannel:    false,
-		syncE2EEEnabled:      true,
-		selectedNav:          "tag-all",
-		lastNav:              "tag-all",
+		assetTags:             map[string][]model.Tag{},
+		tagCounts:             map[string]int{},
+		projectTags:           map[string]bool{},
+		boardCounts:           map[string]int{},
+		boardPlacements:       map[string][]model.Placement{},
+		newProjTags:           map[string]bool{},
+		stackByID:             map[string]model.Stack{},
+		stackVisibleCounts:    map[string]int{},
+		previewSVGChecker:     true,
+		previewFontSize:       44,
+		previewAudioVol:       0.85,
+		refWinPinned:          true,
+		refWinOpacity:         0.96,
+		refWinZoom:            1,
+		sidebarOpen:           true,
+		sidebarWidth:          240,
+		inspectorWidth:        316,
+		libraryPercent:        74,
+		autoCheckUpdates:      true,
+		updateBetaChannel:     false,
+		syncE2EEEnabled:       true,
+		selectedNav:           "tag-all",
+		lastNav:               "tag-all",
 	}
 }
 
@@ -1066,6 +1068,8 @@ func (a *App) setLayoutMode(mode string) {
 	a.gridLastCols = 0
 	a.revealGen++
 	a.syncConfigFromState()
+	a.bumpLib()
+	a.bumpSettings()
 }
 
 func (a *App) syncWindowVibrancy() {
@@ -1101,6 +1105,7 @@ func (a *App) applyThemePreset(preset string) {
 	}
 	a.syncWindowVibrancy()
 	a.syncConfigFromState()
+	a.bumpTheme()
 }
 
 func (a *App) resetCustomTheme() {
@@ -1113,6 +1118,7 @@ func (a *App) resetCustomTheme() {
 	a.glassOpacity = 0.85
 	a.syncWindowVibrancy()
 	a.syncConfigFromState()
+	a.bumpTheme()
 }
 
 func (a *App) t(key string) string { return i18n.T(a.lang, key) }
@@ -1124,6 +1130,7 @@ func (a *App) setLang(lang string) {
 	a.lang = lang
 	a.cfg.Language = lang
 	a.saveConfig()
+	a.bumpTheme()
 }
 
 func (a *App) setThemeMode(mode string) {
@@ -1133,6 +1140,7 @@ func (a *App) setThemeMode(mode string) {
 	a.themeMode = mode
 	a.cfg.ThemeMode = mode
 	a.saveConfig()
+	a.bumpTheme()
 }
 
 func (a *App) saveConfig() {
@@ -1290,6 +1298,7 @@ func (a *App) attach(lib *library.Library, root string) {
 	a.bitmapFailed = map[string]bool{}
 	a.loading = map[string]bool{}
 	a.queued = map[string]bool{}
+	a.clearBitmapSignals()
 	if purged, err := lib.PurgeAuxiliarySidecars(); err == nil && purged > 0 {
 		a.notify(fmt.Sprintf("已自動清理 %d 個輔助附屬檔 (metadata.json / thumbnail)", purged))
 	}
@@ -1502,6 +1511,7 @@ func (a *App) reload() {
 	a.syncInspectorSelection(true)
 	a.syncNavSelection()
 	a.scheduleAutoSync(4 * time.Second)
+	a.bumpUI()
 }
 
 // applyFilters filters & sorts a.allAssets into a.assets in memory (instant search/sort).
@@ -1682,6 +1692,8 @@ func (a *App) applyFilters() {
 		a.assetIndex = -1
 	}
 	a.syncInspectorSelection(false)
+	a.bumpLib()
+	a.bumpInsp()
 }
 
 func (a *App) hasTag(assetID, tagID string) bool {
@@ -2107,6 +2119,7 @@ func (a *App) installFFmpegAsync() {
 			win.Update(func() {
 				if !a.isClosed() {
 					a.ffmpegInstallProgress = label
+					a.bumpSettings()
 				}
 			})
 		})
@@ -2118,10 +2131,12 @@ func (a *App) installFFmpegAsync() {
 			a.ffmpegInstallProgress = ""
 			if err != nil {
 				a.notify(fmt.Sprintf(a.t("settings.ffmpegInstallFailed"), err.Error()))
+				a.bumpSettings()
 				return
 			}
 			a.refreshFFmpegState()
 			a.notify(a.t("settings.ffmpegInstalled"))
+			a.bumpSettings()
 			// Re-queue videos missing thumbnails now that ffmpeg is ready.
 			for _, item := range a.allAssets {
 				if model.MediaKind(item.Mime) == model.MediaVideo && item.ThumbnailPath == "" && !item.Missing {
@@ -2319,9 +2334,36 @@ func (a *App) onThumb(id string) {
 		return
 	}
 	a.updateAssetInMemory(asset)
+	if asset.ThumbnailPath != "" {
+		a.ensureBitmap(asset.ID, asset.ThumbnailPath)
+	}
+	if a.screen == screenBoard {
+		a.repaintBoard()
+	}
 }
 
-const maxCachedBitmaps = 240
+const (
+	maxCachedBitmaps   = 160
+	maxBitmapWorkers   = 6
+	maxBitmapQueueSize = 96
+	cardBitmapMaxSide  = 640
+)
+
+func (a *App) touchBitmap(id string) {
+	n := len(a.bitmapOrder)
+	if n < 2 || a.bitmapOrder[n-1] == id {
+		return
+	}
+	// Only promote entries sitting in the older half to keep hits nearly free.
+	half := n / 2
+	for i := 0; i < half; i++ {
+		if a.bitmapOrder[i] == id {
+			copy(a.bitmapOrder[i:], a.bitmapOrder[i+1:])
+			a.bitmapOrder[n-1] = id
+			return
+		}
+	}
+}
 
 func (a *App) storeBitmap(id string, bm *gui.Bitmap) {
 	if bm == nil || id == "" {
@@ -2329,27 +2371,49 @@ func (a *App) storeBitmap(id string, bm *gui.Bitmap) {
 	}
 	if _, exists := a.bitmaps[id]; !exists {
 		if len(a.bitmapOrder) >= maxCachedBitmaps {
-			dropCount := 64
+			dropCount := 32
 			if dropCount > len(a.bitmapOrder) {
 				dropCount = len(a.bitmapOrder)
 			}
-			for i := 0; i < dropCount; i++ {
-				oldID := a.bitmapOrder[i]
-				if oldID != a.previewAssetID && oldID != a.inspectorAssetID && !a.selectedIDs[oldID] {
+			kept := a.bitmapOrder[:0]
+			evicted := 0
+			for _, oldID := range a.bitmapOrder {
+				if evicted < dropCount && oldID != a.previewAssetID && oldID != a.inspectorAssetID && !a.selectedIDs[oldID] {
 					delete(a.bitmaps, oldID)
+					a.dropBitmapSignal(oldID)
+					evicted++
+					continue
 				}
+				kept = append(kept, oldID)
 			}
-			a.bitmapOrder = append([]string(nil), a.bitmapOrder[dropCount:]...)
+			a.bitmapOrder = append([]string(nil), kept...)
 		}
 		a.bitmapOrder = append(a.bitmapOrder, id)
+	} else {
+		a.touchBitmap(id)
 	}
 	a.bitmaps[id] = bm
+	if a.bitmapSigs != nil {
+		if sig, ok := a.bitmapSigs[id]; ok {
+			sig.Set(bm)
+		}
+	}
+	if id == a.inspectorAssetID {
+		a.bumpInsp()
+	}
+	if id == a.previewAssetID {
+		a.bumpModal()
+	}
+	if a.screen == screenBoard {
+		a.repaintBoard()
+	}
 }
 
 // requestCardBitmap lazily loads or prioritizes thumbnail generation for a
 // visible card inside the viewport.
 func (a *App) requestCardBitmap(asset model.Asset) *gui.Bitmap {
 	if bm := a.bitmaps[asset.ID]; bm != nil {
+		a.touchBitmap(asset.ID)
 		return bm
 	}
 	if asset.Missing || a.bitmapFailed[asset.ID] {
@@ -2375,53 +2439,75 @@ func (a *App) requestCardBitmap(asset model.Asset) *gui.Bitmap {
 	return nil
 }
 
+// cardBitmapSignal triggers lazy loading for asset and returns a per-card
+// reactive signal so decoding updates ONLY this card without rebuilding the gallery.
+func (a *App) cardBitmapSignal(asset model.Asset) *gui.Signal[*gui.Bitmap] {
+	_ = a.requestCardBitmap(asset)
+	return a.bitmapSignal(asset.ID)
+}
+
 func (a *App) ensureBitmap(id, path string) {
 	if path == "" || a.bitmaps[id] != nil || a.loading[id] || a.bitmapFailed[id] || a.win == nil {
 		return
 	}
-	if a.bitmapSem == nil {
-		a.bitmapSem = make(chan struct{}, 6)
+	if a.bitmapQueued == nil {
+		a.bitmapQueued = map[string]bool{}
 	}
-	// Non-blocking concurrency guard: only decode up to 6 thumbnails at once.
-	// Visible cards still waiting will automatically re-request on subsequent frames;
-	// cards scrolled past are never queued at all!
-	select {
-	case a.bitmapSem <- struct{}{}:
-	default:
+	if a.bitmapQueued[id] {
 		return
 	}
-	a.loading[id] = true
+	if len(a.bitmapQueue) >= maxBitmapQueueSize {
+		dropped := a.bitmapQueue[0]
+		delete(a.bitmapQueued, dropped.id)
+		a.bitmapQueue = a.bitmapQueue[1:]
+	}
+	a.bitmapQueued[id] = true
+	a.bitmapQueue = append(a.bitmapQueue, bitmapLoadReq{id: id, path: path})
+	a.pumpBitmapQueue()
+}
+
+func (a *App) pumpBitmapQueue() {
 	win := a.win
-	go func() {
-		defer func() {
-			<-a.bitmapSem
-			// Wake the UI loop so any remaining visible cards waiting for a slot
-			// immediately claim the freed worker on the next frame.
-			if win != nil {
-				win.Update(func() {})
-			}
-		}()
-		data, err := os.ReadFile(path)
-		var bm *gui.Bitmap
-		var decErr error
-		if err == nil {
-			bm, decErr = gui.DecodeBitmap(data)
+	if win == nil {
+		return
+	}
+	for a.bitmapWorkers < maxBitmapWorkers && len(a.bitmapQueue) > 0 {
+		// Pop from the tail (LIFO) so the most recently visible cards decode first.
+		last := len(a.bitmapQueue) - 1
+		req := a.bitmapQueue[last]
+		a.bitmapQueue = a.bitmapQueue[:last]
+		delete(a.bitmapQueued, req.id)
+
+		if req.path == "" || a.bitmaps[req.id] != nil || a.loading[req.id] || a.bitmapFailed[req.id] {
+			continue
 		}
-		win.Update(func() {
-			delete(a.loading, id)
-			if a.lib == nil {
-				return
+		a.loading[req.id] = true
+		a.bitmapWorkers++
+		id, path := req.id, req.path
+		go func() {
+			data, err := os.ReadFile(path)
+			var bm *gui.Bitmap
+			var decErr error
+			if err == nil {
+				bm, decErr = gui.DecodeBitmapScaled(data, cardBitmapMaxSide)
 			}
-			if err != nil || decErr != nil || bm == nil {
-				if a.bitmapFailed == nil {
-					a.bitmapFailed = map[string]bool{}
+			win.Update(func() {
+				a.bitmapWorkers--
+				delete(a.loading, id)
+				if a.lib != nil {
+					if err != nil || decErr != nil || bm == nil {
+						if a.bitmapFailed == nil {
+							a.bitmapFailed = map[string]bool{}
+						}
+						a.bitmapFailed[id] = true
+					} else {
+						a.storeBitmap(id, bm)
+					}
+					a.pumpBitmapQueue()
 				}
-				a.bitmapFailed[id] = true
-				return
-			}
-			a.storeBitmap(id, bm)
-		})
-	}()
+			})
+		}()
+	}
 }
 
 // closePreview shuts down any active media players and closes both Quick Look and Inline Viewer.
@@ -2435,6 +2521,8 @@ func (a *App) closePreview() {
 	a.previewLoading = false
 	a.previewOpen = false
 	a.quickLookOpen = false
+	a.inspFileMenuOpen = false
+	a.bumpUI()
 }
 
 // openQuickLook opens the centered Quick Look Pop-up (1st Space press).
@@ -2445,6 +2533,7 @@ func (a *App) openQuickLook(asset model.Asset) {
 	a.quickLookOpen = true
 	a.previewOpen = false
 	a.loadPreviewAsset(asset)
+	a.bumpUI()
 }
 
 // promoteQuickLookToFullPreview promotes Quick Look Pop-up into the full-stage
@@ -2458,6 +2547,7 @@ func (a *App) promoteQuickLookToFullPreview() {
 	if asset, ok := a.assetByID[a.previewAssetID]; ok {
 		a.loadPreviewAsset(asset)
 	}
+	a.bumpUI()
 }
 
 // handleSpacePreview implements the 2-stage Space workflow:
@@ -2499,7 +2589,9 @@ func (a *App) openPreview(asset model.Asset) {
 	}
 	a.quickLookOpen = false
 	a.previewOpen = true
+	a.inspFileMenuOpen = false
 	a.loadPreviewAsset(asset)
+	a.bumpUI()
 }
 
 func (a *App) loadPreviewAsset(asset model.Asset) {
@@ -2595,9 +2687,11 @@ func (a *App) loadPreviewAsset(asset model.Asset) {
 				a.previewLoading = false
 				if err != nil || player == nil {
 					a.previewVideoErr = a.t("preview.videoFailed")
+					a.bumpUI()
 					return
 				}
 				a.previewVideo = player
+				a.bumpUI()
 			})
 		}()
 		return
@@ -2665,6 +2759,7 @@ func (a *App) loadPreviewAsset(asset model.Asset) {
 			} else if bm != nil {
 				a.previewBitmap = bm
 			}
+			a.bumpUI()
 		})
 	}()
 }
@@ -2881,6 +2976,7 @@ func (a *App) importPaths(paths []string) {
 					if prog.Current != "" {
 						a.importCurrent = prog.Current
 					}
+					a.bumpToast()
 				})
 			})
 			if err != nil {
@@ -2938,6 +3034,7 @@ func (a *App) importPaths(paths []string) {
 							a.importCurrent = prog.Current
 						}
 						a.status = fmt.Sprintf(a.t("library.importing"), prog.Done, prog.Total)
+						a.bumpToast()
 					})
 				})
 			}
@@ -3122,28 +3219,42 @@ func (a *App) askBoth(title, body, confirm string, yes, no func()) {
 	a.askFn = yes
 	a.askCancel = no
 	a.askOpen = true
+	a.bumpModal()
 }
 
-func (a *App) confirm(c *gui.Context) {
-	if a.askConfirm == "" {
-		a.askConfirm = a.t("common.delete")
-	}
-	switch gui.AlertDialog(c, &a.askOpen, a.askTitle, a.askBody, a.t("common.cancel"), a.askConfirm) {
-	case 1:
-		fn := a.askFn
-		a.askFn = nil
-		a.askCancel = nil
-		if fn != nil {
-			fn()
+func (a *App) confirm() {
+	openSig := a.wireBool(&a.askOpen)
+	gui.Dynamic(func() {
+		a.modalRev.Get()
+		confirmLbl := a.askConfirm
+		if confirmLbl == "" {
+			confirmLbl = a.t("common.delete")
 		}
-	case 0:
-		if a.askOpen {
-			return
-		}
-		a.dismissAsk()
-	case gui.AlertDismissed:
-		a.dismissAsk()
-	}
+		gui.AlertDialog(openSig, a.askTitle, a.askBody,
+			gui.AlertButton{
+				Label: a.t("common.cancel"),
+				OnClick: func() {
+					a.askOpen = false
+					a.dismissAsk()
+					a.bumpUI()
+				},
+			},
+			gui.AlertButton{
+				Label:       confirmLbl,
+				Destructive: true,
+				OnClick: func() {
+					a.askOpen = false
+					fn := a.askFn
+					a.askFn = nil
+					a.askCancel = nil
+					if fn != nil {
+						fn()
+					}
+					a.bumpUI()
+				},
+			},
+		)
+	})
 }
 
 func (a *App) dismissAsk() {
@@ -3222,6 +3333,7 @@ func (a *App) openNewProjectModal() {
 		a.newProjTags[a.tags[0].ID] = true
 	}
 	a.newProjOpen = true
+	a.bumpModal()
 }
 
 func (a *App) openEditProjectModal() {
@@ -3237,6 +3349,7 @@ func (a *App) openEditProjectModal() {
 		}
 	}
 	a.editProjOpen = true
+	a.bumpModal()
 }
 
 func (a *App) saveProjectFromModal() {
@@ -3389,103 +3502,109 @@ func (a *App) openDeleteAssetModal(ids []string) {
 	a.delAssetIDs = clean
 	a.delAssetPermanent = false // always opt-in per delete action
 	a.delAssetOpen = true
+	a.bumpModal()
 }
 
-func (a *App) deleteAssetModal(c *gui.Context) {
-	if !a.delAssetOpen || len(a.delAssetIDs) == 0 {
-		return
-	}
-	single := len(a.delAssetIDs) == 1
-	var singleAsset model.Asset
-	if single {
-		singleAsset = a.assetByID[a.delAssetIDs[0]]
-	}
-
-	hasExternalDiskFile := false
-	hasMoveMode := false
-	for _, id := range a.delAssetIDs {
-		asset, ok := a.assetByID[id]
-		if !ok {
-			continue
-		}
-		switch asset.StorageMode {
-		case model.StorageMove:
-			hasMoveMode = true
-		case model.StorageCopy:
-			// library copy is already removed on delete; external original path is not tracked
-		default: // StorageIndex / "" / StorageSymlink
-			if strings.TrimSpace(asset.Path) != "" {
-				hasExternalDiskFile = true
+func (a *App) deleteAssetModal() {
+	a.styledDialog("del-asset-modal", &a.delAssetOpen, 440, 0, func(_ gui.Element) {
+		gui.Dynamic(func() {
+			a.modalRev.Get()
+			a.themeRev.Get()
+			if len(a.delAssetIDs) == 0 {
+				return
 			}
-		}
-	}
+			single := len(a.delAssetIDs) == 1
+			var singleAsset model.Asset
+			if single {
+				singleAsset = a.assetByID[a.delAssetIDs[0]]
+			}
 
-	title := fmt.Sprintf("%s (%d)", a.t("batch.delete"), len(a.delAssetIDs))
-	if single {
-		name := a.assetName(singleAsset)
-		if name != "" {
-			title = a.t("library.delete") + " · " + name
-		} else {
-			title = a.t("library.delete")
-		}
-	}
+			hasExternalDiskFile := false
+			hasMoveMode := false
+			for _, id := range a.delAssetIDs {
+				asset, ok := a.assetByID[id]
+				if !ok {
+					continue
+				}
+				switch asset.StorageMode {
+				case model.StorageMove:
+					hasMoveMode = true
+				case model.StorageCopy:
+				default:
+					if strings.TrimSpace(asset.Path) != "" {
+						hasExternalDiskFile = true
+					}
+				}
+			}
 
-	permanentArmed := a.delAssetPermanent && hasExternalDiskFile
-	var body string
-	if permanentArmed {
-		if single {
-			body = fmt.Sprintf(a.t("library.deletePermanentWarnSingle"), a.assetName(singleAsset))
-		} else {
-			body = fmt.Sprintf(a.t("library.deletePermanentWarnBatch"), len(a.delAssetIDs))
-		}
-	} else if single {
-		body = a.deleteAssetCopy(singleAsset)
-	} else {
-		body = a.batchDeleteMessage(a.delAssetIDs)
-	}
+			title := fmt.Sprintf("%s (%d)", a.t("batch.delete"), len(a.delAssetIDs))
+			if single {
+				name := a.assetName(singleAsset)
+				if name != "" {
+					title = a.t("library.delete") + " · " + name
+				} else {
+					title = a.t("library.delete")
+				}
+			}
 
-	a.styledDialog(c, "del-asset-modal", &a.delAssetOpen, 440, 0, func(_ gui.Element) {
-		gui.Column(c).Padding(22, 24).Gap(14).Children(func() {
-			gui.Row(c).FillWidth().Gap(8).AlignItems(gui.Center).Children(func() {
-				gui.Text(c, title).FontSize(15).Bold().Grow(1).SingleLine()
-				a.iconButton(c, "da-close", iconX, a.t("common.close"), false).OnClick(func() {
-					a.delAssetOpen = false
-				})
-			})
+			permanentArmed := a.delAssetPermanent && hasExternalDiskFile
+			var body string
 			if permanentArmed {
-				gui.Box(c).
-					FillWidth().
-					Padding(10, 12).
-					Radius(radiusControl).
-					Background(gui.RGBA(239, 68, 68, 0.10)).
-					Border(1, gui.RGBA(239, 68, 68, 0.35)).
-					Children(func() {
-						gui.Text(c, body).FontSize(12.5).TextColor(a.pal.danger).LineHeight(1.5)
-					})
+				if single {
+					body = fmt.Sprintf(a.t("library.deletePermanentWarnSingle"), a.assetName(singleAsset))
+				} else {
+					body = fmt.Sprintf(a.t("library.deletePermanentWarnBatch"), len(a.delAssetIDs))
+				}
+			} else if single {
+				body = a.deleteAssetCopy(singleAsset)
 			} else {
-				gui.Text(c, body).FontSize(12.5).TextColor(a.pal.inkSecondary).LineHeight(1.5)
+				body = a.batchDeleteMessage(a.delAssetIDs)
 			}
-			if hasExternalDiskFile {
-				gui.Checkbox(c.Key("da-perm-disk"), &a.delAssetPermanent, a.t("library.deletePermanentCheck"))
-			}
-			gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
-			gui.Row(c).FillWidth().Gap(8).Justify(gui.End).Children(func() {
-				a.arcButton(c, "da-cancel", a.t("common.cancel"), false).OnClick(func() {
-					a.delAssetOpen = false
+
+			gui.Column().Style(style.Padding(22, 24), style.Gap(14)).Children(func() {
+				gui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					gui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true))
+					a.iconButton("da-close", iconX, a.t("common.close"), false).OnClick(func() {
+						a.delAssetOpen = false
+						a.syncFieldsToSignals()
+					})
 				})
 				if permanentArmed {
-					a.arcDangerButton(c, "da-submit", a.t("library.deletePermanentBtn")).OnClick(func() {
-						a.executeDeleteAssets()
-					})
-				} else if hasMoveMode {
-					a.arcDangerButton(c, "da-submit", a.t("common.delete")).OnClick(func() {
-						a.executeDeleteAssets()
-					})
+					gui.Box().
+						Style(style.Width(style.Fill), style.Padding(10, 12), style.Radius(radiusControl), style.Background(style.RGBA(239, 68, 68, 0.10)), style.BorderWidth(1), style.BorderColor(style.RGBA(239, 68, 68, 0.35))).
+						Children(func() {
+							gui.Text(body).Style(style.FontSize(12.5), style.TextColor(a.pal.danger), style.LineHeight(1.5))
+						})
 				} else {
-					a.arcButton(c, "da-submit", a.t("common.delete"), true).OnClick(func() {
-						a.executeDeleteAssets()
+					gui.Text(body).Style(style.FontSize(12.5), style.TextColor(a.pal.inkSecondary), style.LineHeight(1.5))
+				}
+				if hasExternalDiskFile {
+					permSig := a.wireBool(&a.delAssetPermanent)
+					gui.Checkbox(permSig, a.t("library.deletePermanentCheck")).Key("da-perm-disk").OnChange(func() {
+						a.delAssetPermanent = permSig.Peek()
+						a.bumpModal()
 					})
 				}
+				gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.chromeHairline()))
+				gui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Justify(style.End)).Children(func() {
+					a.arcButton("da-cancel", a.t("common.cancel"), false).OnClick(func() {
+						a.delAssetOpen = false
+						a.syncFieldsToSignals()
+					})
+					if permanentArmed {
+						a.arcDangerButton("da-submit", a.t("library.deletePermanentBtn")).OnClick(func() {
+							a.executeDeleteAssets()
+						})
+					} else if hasMoveMode {
+						a.arcDangerButton("da-submit", a.t("common.delete")).OnClick(func() {
+							a.executeDeleteAssets()
+						})
+					} else {
+						a.arcButton("da-submit", a.t("common.delete"), true).OnClick(func() {
+							a.executeDeleteAssets()
+						})
+					}
+				})
 			})
 		})
 	})
@@ -3529,6 +3648,7 @@ func (a *App) executeDeleteAssets() {
 			return
 		}
 		delete(a.bitmaps, id)
+		a.dropBitmapSignal(id)
 		delete(a.queued, id)
 		delete(a.bitmapFailed, id)
 		if a.previewAssetID == id {
@@ -3546,6 +3666,7 @@ func (a *App) executeDeleteAssets() {
 	for _, id := range list {
 		idSet[id] = true
 		delete(a.bitmaps, id)
+		a.dropBitmapSignal(id)
 		delete(a.queued, id)
 		delete(a.bitmapFailed, id)
 		if a.previewAssetID == id {
@@ -3660,6 +3781,7 @@ func (a *App) handleNav(nav string) {
 	switch {
 	case nav == "manage-tags":
 		a.tagManagerOpen = true
+		a.bumpModal()
 		return
 	case nav == "library" || nav == "tag-all":
 		a.closePreview()
@@ -3849,8 +3971,15 @@ func (a *App) selectCard(index int, mods gui.Modifiers) {
 		a.anchorIndex = index
 	}
 	a.captureScrollAnchor(id)
+	wasInspOpen := a.inspectorOpen
 	a.inspectorOpen = true
 	a.syncInspectorSelection(false)
+	if !wasInspOpen {
+		a.bumpUI()
+	} else {
+		a.bumpLib()
+		a.bumpInsp()
+	}
 }
 
 func (a *App) toggleCardSelection(index int) {
@@ -3869,6 +3998,8 @@ func (a *App) toggleCardSelection(index int) {
 		a.anchorIndex = index
 	}
 	a.syncInspectorSelection(false)
+	a.bumpLib()
+	a.bumpInsp()
 }
 
 func (a *App) isCardSelected(index int, id string) bool {
@@ -3912,6 +4043,8 @@ func (a *App) selectAllVisible() {
 		a.anchorIndex = 0
 	}
 	a.syncInspectorSelection(false)
+	a.bumpLib()
+	a.bumpInsp()
 }
 
 func (a *App) clearSelection() {
@@ -3935,6 +4068,7 @@ func (a *App) toggleFocusMode() {
 		a.sidebarOpen = a.preFocusSidebar
 		a.inspectorOpen = a.preFocusInspector
 	}
+	a.bumpUI()
 }
 
 func (a *App) canRunLibraryShortcut() bool {
@@ -4011,12 +4145,14 @@ func (a *App) notify(msg string) {
 	if msg == "" {
 		a.toastVisible = false
 		a.toastMsg = ""
+		a.bumpToast()
 		return
 	}
 	a.toastSeq++
 	seq := a.toastSeq
 	a.toastMsg = msg
 	a.toastVisible = true
+	a.bumpToast()
 	win := a.win
 	if win == nil {
 		return
@@ -4030,22 +4166,25 @@ func (a *App) notify(msg string) {
 			if a.status == msg {
 				a.status = ""
 			}
+			a.bumpToast()
 		})
 	})
 }
 
-func (a *App) registerWindowShortcuts(c *gui.Context) {
-	if a.lib == nil {
-		return
-	}
-	// While the user is recording a new key combo in Preferences -> Shortcuts,
-	// pause global shortcuts so pressing Cmd+, / Cmd+F / Space records cleanly.
+func (a *App) registerWindowShortcuts() {
+	c := gui.Current()
 	if a.recordingShortcutID != "" {
 		return
 	}
 	bind := func(id string, fn func()) {
 		if mods, key, ok := a.shortcutBinding(id); ok {
-			c.OnShortcut(mods, key, fn)
+			gui.Shortcut(mods, key, func() {
+				if a.lib == nil || a.recordingShortcutID != "" {
+					return
+				}
+				fn()
+				a.bumpUI()
+			})
 		}
 	}
 	bind("toggle_sidebar", func() {
@@ -4068,7 +4207,9 @@ func (a *App) registerWindowShortcuts(c *gui.Context) {
 			if !a.sidebarOpen && !a.focusMode {
 				a.sidebarOpen = true
 			}
-			a.searchHandle.Focus(c)
+			if a.searchEl.Valid() {
+				a.searchEl.Focus()
+			}
 		}
 	})
 	bind("import_files", func() {
@@ -4126,9 +4267,13 @@ func (a *App) registerWindowShortcuts(c *gui.Context) {
 		}
 	})
 	if !a.shortcutIsCustom("redo") {
-		c.OnShortcut(gui.Cmd, gui.KeyY, func() {
+		gui.Shortcut(gui.Cmd, gui.KeyY, func() {
+			if a.lib == nil || a.recordingShortcutID != "" {
+				return
+			}
 			if a.screen == screenBoard && a.session != nil && !a.askOpen && !a.settingsOpen && !a.gotoOpen && !a.webImportOpen && !a.watchFoldersOpen {
 				a.boardRedo()
+				a.bumpBoard()
 			}
 		})
 	}
@@ -4139,9 +4284,13 @@ func (a *App) registerWindowShortcuts(c *gui.Context) {
 			}
 		}
 	})
-	c.OnShortcut(0, gui.KeyEscape, func() {
+	gui.Shortcut(0, gui.KeyEscape, func() {
+		if a.lib == nil || a.recordingShortcutID != "" {
+			return
+		}
 		if a.previewOpen || a.quickLookOpen {
 			a.closePreview()
+			a.bumpUI()
 			return
 		}
 		if !a.canRunLibraryShortcut() {
@@ -4149,21 +4298,25 @@ func (a *App) registerWindowShortcuts(c *gui.Context) {
 		}
 		if a.openStackID != "" {
 			a.closeStackView()
+			a.bumpUI()
 			return
 		}
 		if a.newTagOpen {
 			a.newTagOpen = false
 			a.newTagName = ""
+			a.bumpNav()
 			return
 		}
 		if len(a.selectedIDs) > 0 || a.multiSelectMode || a.assetIndex >= 0 {
 			a.clearSelection()
 			a.assetIndex = -1
 			a.syncInspectorSelection(false)
+			a.bumpUI()
 			return
 		}
 		if a.focusMode {
 			a.toggleFocusMode()
+			a.bumpUI()
 		}
 	})
 	bind("quick_look", func() {
@@ -4181,51 +4334,77 @@ func (a *App) registerWindowShortcuts(c *gui.Context) {
 		}
 	})
 	if useMacChrome && !a.shortcutIsCustom("delete_asset") {
-		// On macOS, Backspace (Delete key on MacBook) also deletes selected items.
-		c.OnShortcut(0, gui.KeyBackspace, func() {
+		gui.Shortcut(0, gui.KeyBackspace, func() {
+			if a.lib == nil || a.recordingShortcutID != "" {
+				return
+			}
 			if a.screen == screenBoard && a.session != nil && !c.FocusTakesText() && !a.askOpen && !a.settingsOpen && !a.gotoOpen {
 				a.deleteBoardSelectionInstant()
+				a.bumpBoard()
 				return
 			}
 			if a.canRunLibraryShortcut() {
 				if ids := a.selectedAssetIDs(); len(ids) > 0 {
 					a.batchDeletePrompt(ids)
+					a.bumpUI()
 				}
 			}
 		})
 	} else {
-		c.OnShortcut(0, gui.KeyBackspace, func() {
+		gui.Shortcut(0, gui.KeyBackspace, func() {
+			if a.lib == nil || a.recordingShortcutID != "" {
+				return
+			}
 			if a.screen == screenBoard && a.session != nil && !c.FocusTakesText() && !a.askOpen && !a.settingsOpen && !a.gotoOpen {
 				a.deleteBoardSelectionInstant()
+				a.bumpBoard()
 			}
 		})
 	}
-	c.OnShortcut(0, gui.KeyLeft, func() {
+	gui.Shortcut(0, gui.KeyLeft, func() {
+		if a.lib == nil || a.recordingShortcutID != "" {
+			return
+		}
 		if a.previewOpen || a.quickLookOpen {
 			a.stepPreview(-1)
+			a.bumpUI()
 			return
 		}
 		if a.canRunLibraryShortcut() {
 			a.stepAssetSelection(-1, false)
+			a.bumpUI()
 		}
 	})
-	c.OnShortcut(0, gui.KeyRight, func() {
+	gui.Shortcut(0, gui.KeyRight, func() {
+		if a.lib == nil || a.recordingShortcutID != "" {
+			return
+		}
 		if a.previewOpen || a.quickLookOpen {
 			a.stepPreview(1)
+			a.bumpUI()
 			return
 		}
 		if a.canRunLibraryShortcut() {
 			a.stepAssetSelection(1, false)
+			a.bumpUI()
 		}
 	})
-	c.OnShortcut(gui.Shift, gui.KeyLeft, func() {
+	gui.Shortcut(gui.Shift, gui.KeyLeft, func() {
+		if a.lib == nil || a.recordingShortcutID != "" {
+			return
+		}
 		if a.canRunLibraryShortcut() {
 			a.stepAssetSelection(-1, true)
+			a.bumpUI()
 		}
 	})
-	c.OnShortcut(gui.Shift, gui.KeyRight, func() {
+	gui.Shortcut(gui.Shift, gui.KeyRight, func() {
+		if a.lib == nil || a.recordingShortcutID != "" {
+			return
+		}
 		if a.canRunLibraryShortcut() {
 			a.stepAssetSelection(1, true)
+			a.bumpUI()
 		}
 	})
 	ratingKeys := []struct {
@@ -4241,9 +4420,13 @@ func (a *App) registerWindowShortcuts(c *gui.Context) {
 	}
 	for _, rk := range ratingKeys {
 		r := rk
-		c.OnShortcut(0, r.key, func() {
+		gui.Shortcut(0, r.key, func() {
+			if a.lib == nil || a.recordingShortcutID != "" {
+				return
+			}
 			if a.canRunLibraryShortcut() {
 				a.batchSetRating(r.val)
+				a.bumpUI()
 			}
 		})
 	}
@@ -4338,9 +4521,9 @@ var tagColorPalette = []tagColorChoice{
 // effectiveTagColor returns a tag's display color (inheriting its nearest colored
 // ancestor so child folders stay visually cohesive), or false when
 // ShowTagColors is disabled or no color is assigned.
-func (a *App) effectiveTagColor(tagID string) (gui.Color, bool) {
+func (a *App) effectiveTagColor(tagID string) (style.Color, bool) {
 	if !a.showTagColors || tagID == "" {
-		return gui.Color{}, false
+		return style.Color{}, false
 	}
 	walk := tagID
 	for depth := 0; walk != "" && depth < 16; depth++ {
@@ -4355,7 +4538,7 @@ func (a *App) effectiveTagColor(tagID string) (gui.Color, bool) {
 		}
 		walk = tg.ParentID
 	}
-	return gui.Color{}, false
+	return style.Color{}, false
 }
 
 func (a *App) setTagColor(id, hex string) {
@@ -4440,6 +4623,7 @@ func (a *App) openEditTagModal(tg model.Tag) {
 	a.editTagParentID = tg.ParentID
 	a.editTagColor = tg.Color
 	a.editTagOpen = true
+	a.bumpModal()
 }
 
 func (a *App) saveEditTag() {

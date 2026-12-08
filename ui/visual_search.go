@@ -254,6 +254,7 @@ func (a *App) ensureInspectorSimilar(asset model.Asset) {
 			}
 			a.inspectorSimilarBusy = false
 			a.inspectorSimilar = matches
+			a.bumpInsp()
 		}
 		if win == nil {
 			finish()
@@ -279,6 +280,7 @@ func (a *App) reindexVisualEmbeddings() {
 		return
 	}
 	a.aiIndexBusy = true
+	a.bumpSettings()
 	lib := a.lib
 	win := a.win
 	run := func() {
@@ -287,6 +289,7 @@ func (a *App) reindexVisualEmbeddings() {
 			a.aiIndexBusy = false
 			a.aiIndexedCount = lib.VectorCount()
 			a.reload()
+			a.bumpSettings()
 			a.notify(fmt.Sprintf(a.t("ai.reindexDone"), n))
 		}
 		if win == nil {
@@ -331,6 +334,7 @@ func (a *App) dismissLayaSuggestion(assetID, tagID string) {
 	} else {
 		a.layaSuggestions[assetID] = out
 	}
+	a.bumpInsp()
 }
 
 func (a *App) testLayaConnection() {
@@ -376,7 +380,10 @@ func (a *App) refreshLayaStatus() {
 	win := a.win
 	run := func() {
 		st := rt.Status(context.Background())
-		finish := func() { a.layaStatus = st }
+		finish := func() {
+			a.layaStatus = st
+			a.bumpSettings()
+		}
 		if win == nil {
 			finish()
 			return
@@ -411,6 +418,7 @@ func (a *App) deployLayaInApp() {
 	a.layaDeployPct = 0.02
 	a.layaDeployText = fmt.Sprintf(a.t("ai.layaStageDownload"), 0.0)
 	a.syncConfigFromState()
+	a.bumpSettings()
 
 	win := a.win
 	run := func() {
@@ -430,6 +438,7 @@ func (a *App) deployLayaInApp() {
 			upd := func() {
 				a.layaDeployText = txt
 				a.layaDeployPct = pct
+				a.bumpSettings()
 			}
 			if win != nil {
 				win.Update(func() {
@@ -448,11 +457,13 @@ func (a *App) deployLayaInApp() {
 			if err != nil {
 				a.layaDeployText = err.Error()
 				a.notify(err.Error())
+				a.bumpSettings()
 				return
 			}
 			a.layaDeployText = ""
 			a.layaDeployPct = 1
 			a.notify(fmt.Sprintf(a.t("ai.layaDeployDone"), modelName))
+			a.bumpSettings()
 		}
 		if win == nil {
 			finish()
@@ -479,6 +490,7 @@ func (a *App) startLayaInApp() {
 	win := a.win
 	a.layaDeployBusy = true
 	a.layaDeployText = a.t("ai.layaStageStart")
+	a.bumpSettings()
 	run := func() {
 		err := rt.Start(context.Background())
 		st := rt.Status(context.Background())
@@ -486,6 +498,7 @@ func (a *App) startLayaInApp() {
 			a.layaDeployBusy = false
 			a.layaDeployText = ""
 			a.layaStatus = st
+			a.bumpSettings()
 			if err != nil {
 				a.notify(err.Error())
 				return

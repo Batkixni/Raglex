@@ -4,6 +4,21 @@ All notable changes to **Raglex** are documented in this file.
 
 ---
 
+## [v0.5.4] - 2026-12-08
+
+### 🚀 全面升級 MyGo 1.0 響應式引擎、絲滑捲動與動畫重構 / MyGo 1.0 Engine Upgrade & Smooth UX
+- **UI 核心全面遷移至 MyGo `v1.0.0-beta.4` 響應式架構**：
+  - 將全站 22 個介面檔案遷移至細粒度訊號（`Signal` / `Dynamic` / `DynamicOn` / `Show` / `For`）與宣告式樣式管線，大幅減少無效全樹重建並通過 `mygo vet` 零警告驗證。
+- **捲動流暢度、縮圖載入速度與記憶體／硬碟佔用最佳化**：
+  - 虛擬化清單改採 `240px` 區塊化捲動同步與每張卡片獨立的響應式位圖訊號，搭配 6 條背景 LIFO 優先解碼佇列、160 張 LRU 快取及 `640px` 降採樣解碼（`DecodeBitmapScaled`），大幅降低滑動時的硬碟讀寫與記憶體佔用。
+  - 新增 `smoothScrollView`／`attachSmoothWheel` 平滑滾輪物理，徹底消除滑鼠滾輪在 MyGo 1.0 beta 下先反向上跳再向下卡頓的問題。
+- **全面修復側邊欄動畫、拖拉排序與快速跳轉**：
+  - 恢復側邊欄開合滑動、分類切換（資料夾 ↔ 標籤）、選中膠囊滑動與子樹展開動畫，並消除切換時的殘影重疊。
+  - 專案、資料夾與標籤清單改用保留節點狀態的 `gui.For` ＋ 原生 `Position` 彈簧滑移，拖拉排序（含連續跨多列拖曳）與右鍵上移／下移皆平滑過渡且不再中斷拖曳。
+  - 修復 `Ctrl+T` 快捷鍵與側邊欄 `⌘` 按鈕無法開啟快速跳轉（Quick Goto）彈窗的問題。
+
+---
+
 ## [v0.5.3] - 2026-11-25
 
 ### ⚡ Camera RAW 低記憶體解碼、捲動才建縮圖與記憶體回收最佳化 / RAW Performance & Memory Optimization

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 
 	"raglex/internal/updater"
@@ -44,6 +45,8 @@ func (a *App) startQuietUpdateCheck() {
 			a.updateAvailable = true
 			a.updateMsg = fmt.Sprintf(a.t("update.available"), rel.TagName)
 			a.updatePromptOpen = true
+			a.bumpModal()
+			a.bumpSettings()
 		})
 	}()
 }
@@ -57,6 +60,7 @@ func (a *App) checkForUpdatesNow() {
 	a.updateChecking = true
 	a.updateErr = ""
 	a.updateMsg = a.t("update.checking")
+	a.bumpSettings()
 	client := a.updaterClient()
 	win := a.win
 
@@ -65,6 +69,7 @@ func (a *App) checkForUpdatesNow() {
 		if err != nil {
 			a.updateErr = err.Error()
 			a.updateMsg = fmt.Sprintf(a.t("update.failed"), err.Error())
+			a.bumpSettings()
 			return
 		}
 		a.updateRelease = rel
@@ -81,6 +86,8 @@ func (a *App) checkForUpdatesNow() {
 			}
 			a.updateMsg = fmt.Sprintf(a.t("update.upToDate"), tag)
 		}
+		a.bumpModal()
+		a.bumpSettings()
 	}
 
 	if win == nil {
@@ -148,6 +155,8 @@ func (a *App) applyUpdateNow() {
 				case "done":
 					a.updateMsg = a.t("update.ready")
 				}
+				a.bumpModal()
+				a.bumpSettings()
 			})
 		})
 		win.Update(func() {
@@ -160,6 +169,8 @@ func (a *App) applyUpdateNow() {
 				a.updateErr = err.Error()
 				a.updateMsg = fmt.Sprintf(a.t("update.failed"), err.Error())
 				a.notify(a.updateMsg)
+				a.bumpModal()
+				a.bumpSettings()
 				return
 			}
 			a.updateInstalled = true
@@ -171,6 +182,8 @@ func (a *App) applyUpdateNow() {
 				return
 			}
 			a.notify(a.t("update.ready"))
+			a.bumpModal()
+			a.bumpSettings()
 		})
 	}()
 }
@@ -178,87 +191,87 @@ func (a *App) applyUpdateNow() {
 // updatePromptModal shows a clean popup asking whether to update now.
 // Clicking "Update & Restart" runs the download/verify/install progress bar
 // right inside the popup and relaunches automatically once done.
-func (a *App) updatePromptModal(c *gui.Context) {
-	if !a.updatePromptOpen || a.updateRelease == nil {
-		return
-	}
-	rel := a.updateRelease
-	services := c.Services()
-	openProxy := a.updatePromptOpen
-
-	a.styledDialog(c, "update-prompt-modal", &openProxy, 440, 0, func(_ gui.Element) {
-		gui.Column(c).Padding(22, 24).Gap(14).Children(func() {
-			gui.Row(c).Gap(10).AlignItems(gui.Center).Children(func() {
-				if bm := a.brandLogo(); bm != nil {
-					gui.Image(c, bm).Size(24, 24).Fit(gui.Contain)
-				}
-				gui.Column(c).Grow(1).Gap(2).Children(func() {
-					gui.Text(c, fmt.Sprintf(a.t("update.popupTitle"), rel.TagName)).FontSize(16).Bold()
-					gui.Text(c, fmt.Sprintf("v%s  →  %s", updater.Version, rel.TagName)).FontSize(11.5).TextColor(a.pal.inkMuted)
-				})
-				if !a.updateApplying {
-					a.iconButton(c, "upd-pop-x", iconX, a.t("common.close"), false).OnClick(func() {
-						a.updatePromptOpen = false
-					})
-				}
-			})
-
-			if snippet := summarizeReleaseNotes(rel.Body, 5); snippet != "" {
-				gui.Box(c).FillWidth().Padding(10, 12).Radius(radiusControl).Background(a.pal.surfaceMuted).Children(func() {
-					gui.Text(c, snippet).FontSize(12).TextColor(a.pal.inkSecondary).LineHeight(1.5)
-				})
+func (a *App) updatePromptModal() {
+	c := gui.Current()
+	a.styledDialog("update-prompt-modal", &a.updatePromptOpen, 440, 0, func(_ gui.Element) {
+		gui.Dynamic(func() {
+			a.modalRev.Get()
+			rel := a.updateRelease
+			if rel == nil {
+				return
 			}
-
-			if a.updateApplying || a.updateErr != "" || a.updateInstalled {
-				msgCol := a.pal.ink
-				if a.updateErr != "" {
-					msgCol = a.pal.danger
-				}
-				gui.Text(c, a.updateMsg).FontSize(12).Bold().TextColor(msgCol).LineHeight(1.4)
-			}
-
-			if a.updateApplying {
-				pct := float32(a.updatePct)
-				if pct < 4 {
-					pct = 4
-				} else if pct > 100 {
-					pct = 100
-				}
-				gui.Box(c).FillWidth().Height(6).Radius(radiusPill).Clip().Background(a.pal.surfaceMuted).Children(func() {
-					gui.Box(c).WidthPercent(pct).FillHeight().Radius(radiusPill).Background(a.pal.controlOn)
-				})
-			}
-
-			gui.Row(c).FillWidth().Gap(8).AlignItems(gui.Center).Children(func() {
-				if rel.HTMLURL != "" {
-					relURL := rel.HTMLURL
-					a.toolButton(c, "upd-pop-notes", iconExternal, a.t("update.openRelease"), false).OnClick(func() {
-						services.OpenURL(relURL)
+			gui.Column().Style(s.Padding(22, 24), s.Gap(14)).Children(func() {
+				gui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+					if bm := a.brandLogo(); bm != nil {
+						gui.Image(bm).Fit(gui.Contain).Style(s.Width(24), s.Height(24))
+					}
+					gui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+						gui.Text(fmt.Sprintf(a.t("update.popupTitle"), rel.TagName)).Style(s.FontSize(16), s.FontWeight(s.Bold))
+						gui.Text(fmt.Sprintf("v%s  →  %s", updater.Version, rel.TagName)).Style(s.FontSize(11.5), s.TextColor(a.pal.inkMuted))
 					})
-				}
-				gui.Spacer(c)
-				if !a.updateApplying {
-					a.arcButton(c, "upd-pop-later", a.t("update.later"), false).OnClick(func() {
-						a.updatePromptOpen = false
-					})
-					if a.updateInstalled {
-						a.arcButton(c, "upd-pop-restart", a.t("update.restartBtn"), true).OnClick(func() {
-							a.restartToApplyUpdate()
-						})
-					} else {
-						a.arcButton(c, "upd-pop-go", a.t("update.updateAndRestart"), true).OnClick(func() {
-							a.updateAutoRestart = true
-							a.applyUpdateNow()
+					if !a.updateApplying {
+						a.iconButton("upd-pop-x", iconX, a.t("common.close"), false).OnClick(func() {
+							a.updatePromptOpen = false
+							a.bumpModal()
 						})
 					}
+				})
+
+				if snippet := summarizeReleaseNotes(rel.Body, 5); snippet != "" {
+					gui.Box().Style(s.Width(s.Fill), s.Padding(10, 12), s.Radius(radiusControl), s.Background(a.pal.surfaceMuted)).Children(func() {
+						gui.Text(snippet).Style(s.FontSize(12), s.TextColor(a.pal.inkSecondary), s.LineHeight(1.5))
+					})
 				}
+
+				if a.updateApplying || a.updateErr != "" || a.updateInstalled {
+					msgCol := a.pal.ink
+					if a.updateErr != "" {
+						msgCol = a.pal.danger
+					}
+					gui.Text(a.updateMsg).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(msgCol), s.LineHeight(1.4))
+				}
+
+				if a.updateApplying {
+					pct := float32(a.updatePct)
+					if pct < 4 {
+						pct = 4
+					} else if pct > 100 {
+						pct = 100
+					}
+					gui.Box().Style(s.Width(s.Fill), s.Height(6), s.Radius(radiusPill), s.Overflow(s.Clip), s.Background(a.pal.surfaceMuted)).Children(func() {
+						gui.Box().Style(s.Width(s.Percent(pct)), s.Height(s.Fill), s.Radius(radiusPill), s.Background(a.pal.controlOn))
+					})
+				}
+
+				gui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					if rel.HTMLURL != "" {
+						relURL := rel.HTMLURL
+						a.toolButton("upd-pop-notes", iconExternal, a.t("update.openRelease"), false).OnClick(func() {
+							c.OpenURL(relURL)
+						})
+					}
+					gui.Spacer()
+					if !a.updateApplying {
+						a.arcButton("upd-pop-later", a.t("update.later"), false).OnClick(func() {
+							a.updatePromptOpen = false
+							a.bumpModal()
+						})
+						if a.updateInstalled {
+							a.arcButton("upd-pop-restart", a.t("update.restartBtn"), true).OnClick(func() {
+								a.restartToApplyUpdate()
+							})
+						} else {
+							a.arcButton("upd-pop-go", a.t("update.updateAndRestart"), true).OnClick(func() {
+								a.updateAutoRestart = true
+								a.applyUpdateNow()
+								a.bumpModal()
+							})
+						}
+					}
+				})
 			})
 		})
 	})
-
-	if !openProxy && !a.updateApplying {
-		a.updatePromptOpen = false
-	}
 }
 
 func summarizeReleaseNotes(body string, maxLines int) string {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 )
 
@@ -104,26 +105,26 @@ const (
 // palette is a pure achromatic monochrome system (zero blue, zero glare/rims),
 // directly matching Arc UI foundation.css neutral surfaces.
 type palette struct {
-	canvas         gui.Color // --background: #FFFFFF / #111111
-	surface        gui.Color // --surface: #F4F4F5 / #18181B
-	surfaceRaised  gui.Color // --surface-raised: #FFFFFF / #1F1F23
-	surfaceMuted   gui.Color // --surface-muted: #E4E4E7 / #27272A
-	surfaceActive  gui.Color // subtle pressed / selected neutral surface
-	ink            gui.Color // --foreground: #18181B / #FAFAFA
-	inkSecondary   gui.Color // --text-secondary: #71717A / #A1A1AA
-	inkMuted       gui.Color // --text-muted: #A1A1AA / #71717A
-	inkFaint       gui.Color // quietest hint text
-	controlOn      gui.Color // --control-on: #18181B / #EDEDED
-	controlGlyph   gui.Color // --control-glyph: #FFFFFF / #18181B
-	pillTrack      gui.Color // segmented control / tabs track
-	pillActive     gui.Color // active gliding pill surface
-	danger         gui.Color // muted rose for destructive actions / missing only
-	shadowResting  gui.Color // --shadow-resting
-	shadowRaised   gui.Color // --shadow-raised
-	shadowFloating gui.Color // --shadow-floating
-	paper          gui.Color // moodboard canvas paper
-	paperInk       gui.Color // moodboard default ink
-	paperGrid      gui.Color // moodboard subtle dot grid
+	canvas         style.Color // --background: #FFFFFF / #111111
+	surface        style.Color // --surface: #F4F4F5 / #18181B
+	surfaceRaised  style.Color // --surface-raised: #FFFFFF / #1F1F23
+	surfaceMuted   style.Color // --surface-muted: #E4E4E7 / #27272A
+	surfaceActive  style.Color // subtle pressed / selected neutral surface
+	ink            style.Color // --foreground: #18181B / #FAFAFA
+	inkSecondary   style.Color // --text-secondary: #71717A / #A1A1AA
+	inkMuted       style.Color // --text-muted: #A1A1AA / #71717A
+	inkFaint       style.Color // quietest hint text
+	controlOn      style.Color // --control-on: #18181B / #EDEDED
+	controlGlyph   style.Color // --control-glyph: #FFFFFF / #18181B
+	pillTrack      style.Color // segmented control / tabs track
+	pillActive     style.Color // active gliding pill surface
+	danger         style.Color // muted rose for destructive actions / missing only
+	shadowResting  style.Color // --shadow-resting
+	shadowRaised   style.Color // --shadow-raised
+	shadowFloating style.Color // --shadow-floating
+	paper          style.Color // moodboard canvas paper
+	paperInk       style.Color // moodboard default ink
+	paperGrid      style.Color // moodboard subtle dot grid
 }
 
 // themeOverrides lets users pick a built-in studio preset or customize
@@ -155,19 +156,19 @@ var themePresets = []themePresetSpec{
 	{id: "glass", dark: true, canvas: "#0C0C10", surface: "#18181E", accent: "#EDEDED", text: "#FAFAFA"},
 }
 
-func parseHexColor(s string) (gui.Color, bool) {
+func parseHexColor(s string) (style.Color, bool) {
 	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "#"))
 	if len(s) == 3 {
 		s = string([]byte{s[0], s[0], s[1], s[1], s[2], s[2]})
 	}
 	if len(s) != 6 {
-		return gui.Color{}, false
+		return style.Color{}, false
 	}
 	v, err := strconv.ParseUint(s, 16, 32)
 	if err != nil {
-		return gui.Color{}, false
+		return style.Color{}, false
 	}
-	return gui.RGBA(
+	return style.RGBA(
 		uint8((v>>16)&0xFF),
 		uint8((v>>8)&0xFF),
 		uint8(v&0xFF),
@@ -175,7 +176,7 @@ func parseHexColor(s string) (gui.Color, bool) {
 	), true
 }
 
-func mixColor(a, b gui.Color, t float32) gui.Color {
+func mixColor(a, b style.Color, t float32) style.Color {
 	if t <= 0 {
 		return a
 	}
@@ -192,15 +193,14 @@ func mixColor(a, b gui.Color, t float32) gui.Color {
 		}
 		return uint8(v + 0.5)
 	}
-	return gui.RGBA(lerp(a.R, b.R), lerp(a.G, b.G), lerp(a.B, b.B), 1)
+	return style.RGBA(lerp(a.R, b.R), lerp(a.G, b.G), lerp(a.B, b.B), 1)
 }
 
-func colorLuminance(c gui.Color) float32 {
+func colorLuminance(c style.Color) float32 {
 	return (0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B)) / 255
 }
 
 func makeThemeWithOverrides(dark bool, ov themeOverrides) (*gui.Theme, palette, bool) {
-	// Apply preset defaults when a named preset is chosen (unless custom).
 	if ov.preset != "" && ov.preset != "custom" {
 		for _, pr := range themePresets {
 			if pr.id == ov.preset {
@@ -232,9 +232,9 @@ func makeThemeWithOverrides(dark bool, ov themeOverrides) (*gui.Theme, palette, 
 		p.canvas = c
 		t.Background = c
 		if dark {
-			p.paper = mixColor(c, gui.Hex("#FFFFFF"), 0.03)
+			p.paper = mixColor(c, style.Hex("#FFFFFF"), 0.03)
 		} else {
-			p.paper = mixColor(c, gui.Hex("#000000"), 0.03)
+			p.paper = mixColor(c, style.Hex("#000000"), 0.03)
 		}
 	}
 	if c, ok := parseHexColor(ov.surface); ok {
@@ -242,17 +242,17 @@ func makeThemeWithOverrides(dark bool, ov themeOverrides) (*gui.Theme, palette, 
 		p.surface = c
 		t.Surface = c
 		if dark {
-			p.surfaceRaised = mixColor(c, gui.Hex("#FFFFFF"), 0.05)
-			p.surfaceMuted = mixColor(c, gui.Hex("#FFFFFF"), 0.10)
-			p.surfaceActive = mixColor(c, gui.Hex("#FFFFFF"), 0.16)
+			p.surfaceRaised = mixColor(c, style.Hex("#FFFFFF"), 0.05)
+			p.surfaceMuted = mixColor(c, style.Hex("#FFFFFF"), 0.10)
+			p.surfaceActive = mixColor(c, style.Hex("#FFFFFF"), 0.16)
 			p.pillTrack = mixColor(p.canvas, c, 0.35)
-			p.pillActive = mixColor(c, gui.Hex("#FFFFFF"), 0.14)
+			p.pillActive = mixColor(c, style.Hex("#FFFFFF"), 0.14)
 		} else {
-			p.surfaceRaised = mixColor(c, gui.Hex("#FFFFFF"), 0.72)
-			p.surfaceMuted = mixColor(c, gui.Hex("#000000"), 0.07)
-			p.surfaceActive = mixColor(c, gui.Hex("#000000"), 0.13)
-			p.pillTrack = mixColor(c, gui.Hex("#000000"), 0.08)
-			p.pillActive = gui.Hex("#FFFFFF")
+			p.surfaceRaised = mixColor(c, style.Hex("#FFFFFF"), 0.72)
+			p.surfaceMuted = mixColor(c, style.Hex("#000000"), 0.07)
+			p.surfaceActive = mixColor(c, style.Hex("#000000"), 0.13)
+			p.pillTrack = mixColor(c, style.Hex("#000000"), 0.08)
+			p.pillActive = style.Hex("#FFFFFF")
 		}
 		t.SurfaceHover = p.surfaceMuted
 		t.SurfacePressed = p.surfaceActive
@@ -261,20 +261,20 @@ func makeThemeWithOverrides(dark bool, ov themeOverrides) (*gui.Theme, palette, 
 		hasCustom = true
 		p.controlOn = c
 		if colorLuminance(c) > 0.56 {
-			p.controlGlyph = gui.Hex("#141416")
+			p.controlGlyph = style.Hex("#141416")
 		} else {
-			p.controlGlyph = gui.Hex("#FFFFFF")
+			p.controlGlyph = style.Hex("#FFFFFF")
 		}
 		t.Accent = c
 		t.AccentText = p.controlGlyph
 		t.Inverse = c
 		t.InverseText = p.controlGlyph
 		if dark {
-			t.AccentHover = mixColor(c, gui.Hex("#FFFFFF"), 0.14)
-			t.AccentPressed = mixColor(c, gui.Hex("#000000"), 0.14)
+			t.AccentHover = mixColor(c, style.Hex("#FFFFFF"), 0.14)
+			t.AccentPressed = mixColor(c, style.Hex("#000000"), 0.14)
 		} else {
-			t.AccentHover = mixColor(c, gui.Hex("#000000"), 0.12)
-			t.AccentPressed = mixColor(c, gui.Hex("#000000"), 0.22)
+			t.AccentHover = mixColor(c, style.Hex("#000000"), 0.12)
+			t.AccentPressed = mixColor(c, style.Hex("#000000"), 0.22)
 		}
 	}
 	if c, ok := parseHexColor(ov.text); ok {
@@ -297,30 +297,24 @@ func makeThemeWithOverrides(dark bool, ov themeOverrides) (*gui.Theme, palette, 
 		if sideAlpha < 0.20 {
 			sideAlpha = 0.20
 		}
-		p.canvas = gui.RGBA(p.canvas.R, p.canvas.G, p.canvas.B, alpha)
-		p.surface = gui.RGBA(p.surface.R, p.surface.G, p.surface.B, sideAlpha)
-		p.paper = gui.RGBA(p.paper.R, p.paper.G, p.paper.B, alpha*0.88)
-		// Critical: root Theme.Background must be transparent so Windows 11 Acrylic /
-		// macOS Vibrancy blurs the desktop wallpaper cleanly behind our smoked glass layers.
-		// Built-in overlays (AlertDialog / PopoverMenu / Tooltip) get a solid opaque
-		// Theme.Background via the glass-theme-scope gui.Themed wrapper in welcome.go,
-		// while Theme.Surface stays semi-transparent so SearchField, TextInput, and
-		// topbar buttons blend naturally into the frosted glass chrome!
-		t.Background = gui.Transparent
+		p.canvas = style.RGBA(p.canvas.R, p.canvas.G, p.canvas.B, alpha)
+		p.surface = style.RGBA(p.surface.R, p.surface.G, p.surface.B, sideAlpha)
+		p.paper = style.RGBA(p.paper.R, p.paper.G, p.paper.B, alpha*0.88)
+		t.Background = style.Transparent
 		if dark {
-			t.Surface = gui.RGBA(255, 255, 255, 0.08)
-			p.surfaceRaised = gui.RGBA(255, 255, 255, 0.055)
-			p.surfaceMuted = gui.RGBA(255, 255, 255, 0.115)
-			p.surfaceActive = gui.RGBA(255, 255, 255, 0.175)
-			p.pillTrack = gui.RGBA(0, 0, 0, 0.28)
-			p.pillActive = gui.RGBA(255, 255, 255, 0.14)
+			t.Surface = style.RGBA(255, 255, 255, 0.08)
+			p.surfaceRaised = style.RGBA(255, 255, 255, 0.055)
+			p.surfaceMuted = style.RGBA(255, 255, 255, 0.115)
+			p.surfaceActive = style.RGBA(255, 255, 255, 0.175)
+			p.pillTrack = style.RGBA(0, 0, 0, 0.28)
+			p.pillActive = style.RGBA(255, 255, 255, 0.14)
 		} else {
-			t.Surface = gui.RGBA(255, 255, 255, 0.48)
-			p.surfaceRaised = gui.RGBA(255, 255, 255, 0.56)
-			p.surfaceMuted = gui.RGBA(0, 0, 0, 0.065)
-			p.surfaceActive = gui.RGBA(0, 0, 0, 0.12)
-			p.pillTrack = gui.RGBA(0, 0, 0, 0.08)
-			p.pillActive = gui.RGBA(255, 255, 255, 0.76)
+			t.Surface = style.RGBA(255, 255, 255, 0.48)
+			p.surfaceRaised = style.RGBA(255, 255, 255, 0.56)
+			p.surfaceMuted = style.RGBA(0, 0, 0, 0.065)
+			p.surfaceActive = style.RGBA(0, 0, 0, 0.12)
+			p.pillTrack = style.RGBA(0, 0, 0, 0.08)
+			p.pillActive = style.RGBA(255, 255, 255, 0.76)
 		}
 		t.SurfaceHover = p.surfaceMuted
 		t.SurfacePressed = p.surfaceActive
@@ -332,278 +326,224 @@ func makeTheme(dark bool) (*gui.Theme, palette) {
 	if dark {
 		t := &gui.Theme{
 			Dark:           true,
-			Background:     gui.Hex("#111111"),
-			Surface:        gui.Hex("#18181B"),
-			SurfaceHover:   gui.Hex("#27272A"),
-			SurfacePressed: gui.Hex("#323236"),
-			Border:         gui.Transparent,
-			Text:           gui.Hex("#FAFAFA"),
-			TextMuted:      gui.Hex("#A1A1AA"),
-			Accent:         gui.Hex("#EDEDED"),
-			AccentHover:    gui.Hex("#FFFFFF"),
-			AccentPressed:  gui.Hex("#D4D4D8"),
-			AccentText:     gui.Hex("#141416"),
-			Danger:         gui.Hex("#E07A7A"),
-			Warning:        gui.Hex("#D4D4D8"),
-			Success:        gui.Hex("#D4D4D8"),
-			Selection:      gui.RGBA(255, 255, 255, 0.14),
-			Focus:          gui.Transparent,
-			Inverse:        gui.Hex("#EDEDED"),
-			InverseText:    gui.Hex("#141416"),
-			Scrollbar:      gui.RGBA(255, 255, 255, 0.16),
+			Background:     style.Hex("#111111"),
+			Surface:        style.Hex("#18181B"),
+			SurfaceHover:   style.Hex("#27272A"),
+			SurfacePressed: style.Hex("#323236"),
+			Border:         style.Transparent,
+			Text:           style.Hex("#FAFAFA"),
+			TextMuted:      style.Hex("#A1A1AA"),
+			Accent:         style.Hex("#EDEDED"),
+			AccentHover:    style.Hex("#FFFFFF"),
+			AccentPressed:  style.Hex("#D4D4D8"),
+			AccentText:     style.Hex("#141416"),
+			Danger:         style.Hex("#E07A7A"),
+			Warning:        style.Hex("#D4D4D8"),
+			Success:        style.Hex("#D4D4D8"),
+			Selection:      style.RGBA(255, 255, 255, 0.14),
+			Focus:          style.Transparent,
+			Inverse:        style.Hex("#EDEDED"),
+			InverseText:    style.Hex("#141416"),
+			Scrollbar:      style.RGBA(255, 255, 255, 0.16),
 			ScrollbarWidth: 5,
 			Radius:         radiusControl,
 			Spacing:        4,
 			FontSize:       13,
 		}
 		p := palette{
-			canvas:         gui.Hex("#111111"),
-			surface:        gui.Hex("#18181B"),
-			surfaceRaised:  gui.Hex("#1F1F23"),
-			surfaceMuted:   gui.Hex("#27272A"),
-			surfaceActive:  gui.Hex("#323236"),
-			ink:            gui.Hex("#FAFAFA"),
-			inkSecondary:   gui.Hex("#A1A1AA"),
-			inkMuted:       gui.Hex("#71717A"),
-			inkFaint:       gui.Hex("#52525B"),
-			controlOn:      gui.Hex("#EDEDED"),
-			controlGlyph:   gui.Hex("#141416"),
-			pillTrack:      gui.Hex("#141417"),
-			pillActive:     gui.Hex("#2C2C31"),
-			danger:         gui.Hex("#E07A7A"),
-			shadowResting:  gui.RGBA(0, 0, 0, 0.18),
-			shadowRaised:   gui.RGBA(0, 0, 0, 0.24),
-			shadowFloating: gui.RGBA(0, 0, 0, 0.38),
-			paper:          gui.Hex("#141416"),
-			paperInk:       gui.Hex("#EDEDED"),
-			paperGrid:      gui.RGBA(255, 255, 255, 0.06),
+			canvas:         style.Hex("#111111"),
+			surface:        style.Hex("#18181B"),
+			surfaceRaised:  style.Hex("#1F1F23"),
+			surfaceMuted:   style.Hex("#27272A"),
+			surfaceActive:  style.Hex("#323236"),
+			ink:            style.Hex("#FAFAFA"),
+			inkSecondary:   style.Hex("#A1A1AA"),
+			inkMuted:       style.Hex("#71717A"),
+			inkFaint:       style.Hex("#52525B"),
+			controlOn:      style.Hex("#EDEDED"),
+			controlGlyph:   style.Hex("#141416"),
+			pillTrack:      style.Hex("#141417"),
+			pillActive:     style.Hex("#2C2C31"),
+			danger:         style.Hex("#E07A7A"),
+			shadowResting:  style.RGBA(0, 0, 0, 0.18),
+			shadowRaised:   style.RGBA(0, 0, 0, 0.24),
+			shadowFloating: style.RGBA(0, 0, 0, 0.38),
+			paper:          style.Hex("#141416"),
+			paperInk:       style.Hex("#EDEDED"),
+			paperGrid:      style.RGBA(255, 255, 255, 0.06),
 		}
 		return t, p
 	}
 
 	t := &gui.Theme{
 		Dark:           false,
-		Background:     gui.Hex("#FFFFFF"),
-		Surface:        gui.Hex("#F4F4F5"),
-		SurfaceHover:   gui.Hex("#E4E4E7"),
-		SurfacePressed: gui.Hex("#D4D4D8"),
-		Border:         gui.Transparent,
-		Text:           gui.Hex("#18181B"),
-		TextMuted:      gui.Hex("#71717A"),
-		Accent:         gui.Hex("#18181B"),
-		AccentHover:    gui.Hex("#27272A"),
-		AccentPressed:  gui.Hex("#09090B"),
-		AccentText:     gui.Hex("#FFFFFF"),
-		Danger:         gui.Hex("#B91C1C"),
-		Warning:        gui.Hex("#71717A"),
-		Success:        gui.Hex("#18181B"),
-		Selection:      gui.RGBA(24, 24, 27, 0.12),
-		Focus:          gui.Transparent,
-		Inverse:        gui.Hex("#18181B"),
-		InverseText:    gui.Hex("#FFFFFF"),
-		Scrollbar:      gui.RGBA(0, 0, 0, 0.15),
+		Background:     style.Hex("#FFFFFF"),
+		Surface:        style.Hex("#F4F4F5"),
+		SurfaceHover:   style.Hex("#E4E4E7"),
+		SurfacePressed: style.Hex("#D4D4D8"),
+		Border:         style.Transparent,
+		Text:           style.Hex("#18181B"),
+		TextMuted:      style.Hex("#71717A"),
+		Accent:         style.Hex("#18181B"),
+		AccentHover:    style.Hex("#27272A"),
+		AccentPressed:  style.Hex("#09090B"),
+		AccentText:     style.Hex("#FFFFFF"),
+		Danger:         style.Hex("#B91C1C"),
+		Warning:        style.Hex("#71717A"),
+		Success:        style.Hex("#18181B"),
+		Selection:      style.RGBA(24, 24, 27, 0.12),
+		Focus:          style.Transparent,
+		Inverse:        style.Hex("#18181B"),
+		InverseText:    style.Hex("#FFFFFF"),
+		Scrollbar:      style.RGBA(0, 0, 0, 0.15),
 		ScrollbarWidth: 5,
 		Radius:         radiusControl,
 		Spacing:        4,
 		FontSize:       13,
 	}
 	p := palette{
-		canvas:         gui.Hex("#FFFFFF"),
-		surface:        gui.Hex("#F4F4F5"),
-		surfaceRaised:  gui.Hex("#FFFFFF"),
-		surfaceMuted:   gui.Hex("#E4E4E7"),
-		surfaceActive:  gui.Hex("#D4D4D8"),
-		ink:            gui.Hex("#18181B"),
-		inkSecondary:   gui.Hex("#71717A"),
-		inkMuted:       gui.Hex("#A1A1AA"),
-		inkFaint:       gui.Hex("#C4C4CC"),
-		controlOn:      gui.Hex("#18181B"),
-		controlGlyph:   gui.Hex("#FFFFFF"),
-		pillTrack:      gui.Hex("#E4E4E7"),
-		pillActive:     gui.Hex("#FFFFFF"),
-		danger:         gui.Hex("#B91C1C"),
-		shadowResting:  gui.RGBA(0, 0, 0, 0.035),
-		shadowRaised:   gui.RGBA(0, 0, 0, 0.065),
-		shadowFloating: gui.RGBA(0, 0, 0, 0.11),
-		paper:          gui.Hex("#F5F5F4"),
-		paperInk:       gui.Hex("#18181B"),
-		paperGrid:      gui.RGBA(0, 0, 0, 0.06),
+		canvas:         style.Hex("#FFFFFF"),
+		surface:        style.Hex("#F4F4F5"),
+		surfaceRaised:  style.Hex("#FFFFFF"),
+		surfaceMuted:   style.Hex("#E4E4E7"),
+		surfaceActive:  style.Hex("#D4D4D8"),
+		ink:            style.Hex("#18181B"),
+		inkSecondary:   style.Hex("#71717A"),
+		inkMuted:       style.Hex("#A1A1AA"),
+		inkFaint:       style.Hex("#C4C4CC"),
+		controlOn:      style.Hex("#18181B"),
+		controlGlyph:   style.Hex("#FFFFFF"),
+		pillTrack:      style.Hex("#E4E4E7"),
+		pillActive:     style.Hex("#FFFFFF"),
+		danger:         style.Hex("#B91C1C"),
+		shadowResting:  style.RGBA(0, 0, 0, 0.035),
+		shadowRaised:   style.RGBA(0, 0, 0, 0.065),
+		shadowFloating: style.RGBA(0, 0, 0, 0.11),
+		paper:          style.Hex("#F5F5F4"),
+		paperInk:       style.Hex("#18181B"),
+		paperGrid:      style.RGBA(0, 0, 0, 0.06),
 	}
 	return t, p
 }
 
-// applyBlurReveal runs Arc UI's signature soft blur-in reveal for initial
-// page/modal/inspector entrance (opacity 0->1, blur 4px->0px, y 6px->0px).
-// Once settled, Blur and Opacity are omitted so resting GPU cost is zero.
-func applyBlurReveal(e gui.Element, key any, delay time.Duration) {
-	started := gui.Local(e, key, func() bool { return false })
-	if !*started {
-		*started = true
-		e.Jump("arc-reveal", 0)
-	}
+// applyBlurReveal runs Arc UI's soft entrance reveal (opacity 0->1, y 6px->0px)
+// using native MyGo 1.0 Enter + Transition attributes.
+func applyBlurReveal(e gui.Element, _ any, delay time.Duration) {
 	anim := animStandard
 	anim.Delay = delay
-	p := e.AnimateTo("arc-reveal", 1, anim)
-	if p < 0.999 {
-		e.Opacity(p)
-		if sigma := (1 - p) * arcBlurSoft; sigma > 0.08 {
-			e.Blur(sigma)
-		}
-		e.Translate(0, (1-p)*6)
-	}
+	e.Style(
+		style.Enter(style.Opacity(0), style.Y(6)),
+		gui.Animate(&gui.Transition{Animation: anim, Opacity: true, Pose: true}),
+	)
 }
 
-// applyCardBlurFade matches MatchesPage.tsx on esports.sorai.tw/matches:
-// pure in-place staggered blur-fade (opacity 0->1, blur 5px->0px, 220ms
-// easeArcEnter, stagger min(i, 6)*35ms) with zero vertical jump or scale
-// jitter, and zero conflict with card hover AnimatePose.
-func applyCardBlurFade(e gui.Element, key any, delay time.Duration) {
-	started := gui.Local(e, key, func() bool { return false })
-	if !*started {
-		*started = true
-		e.Jump("arc-card-fade", 0)
-	}
+// applyCardBlurFade runs staggered in-place card fade-in with zero vertical jump.
+func applyCardBlurFade(e gui.Element, _ any, delay time.Duration) {
 	anim := animCardFade
 	anim.Delay = delay
-	p := e.AnimateTo("arc-card-fade", 1, anim)
-	if p < 0.999 {
-		e.Opacity(p)
-		if sigma := (1 - p) * arcBlurCard; sigma > 0.08 {
-			e.Blur(sigma)
-		}
-	}
+	e.Style(
+		style.Enter(style.Opacity(0)),
+		gui.Animate(&gui.Transition{Animation: anim, Opacity: true}),
+	)
 }
 
-// applyPanelSwitch matches Arc UI TabsContent directional panel transition:
-// smooth opacity fade (240ms easeArcEnter) + critically-damped directional
-// glide (dx, dy -> 0 with springSmooth) + brief subtle blur.
-func applyPanelSwitch(e gui.Element, key any, dx, dy float32) {
-	started := gui.Local(e, key, func() bool { return false })
-	if !*started {
-		*started = true
-		e.Jump("arc-panel-op", 0)
-		e.Jump("arc-panel-mv", 0)
-	}
-	op := e.AnimateTo("arc-panel-op", 1, animStandard)
-	mv := e.AnimateTo("arc-panel-mv", 1, springSmooth)
-	if op < 0.999 {
-		e.Opacity(op)
-		if sigma := (1 - op) * 3; sigma > 0.08 {
-			e.Blur(sigma)
-		}
-	}
-	if mv < 0.999 && (dx != 0 || dy != 0) {
-		e.Translate((1-mv)*dx, (1-mv)*dy)
-	}
+// applyPanelSwitch runs a smooth directional panel entrance glide.
+func applyPanelSwitch(e gui.Element, _ any, dx, dy float32) {
+	e.Style(
+		style.Enter(style.Opacity(0), style.X(dx), style.Y(dy)),
+		gui.Animate(&gui.Transition{Animation: springSmooth, Opacity: true, Pose: true}),
+	)
 }
 
-// attachGlidingPill paints an Arc UI shared-layout selection pill underneath
-// all stationary child labels using track.Draw + LayoutBounds + springMorph
-// (420ms, zero bounce). Labels never move, stretch, or flicker during switches.
-func attachGlidingPill(track, activeBtn gui.Element, hasActive bool, radius float32, fill, shadow gui.Color) {
-	if !hasActive {
-		return
-	}
-	tb := track.LayoutBounds()
-	ab := activeBtn.LayoutBounds()
-	if tb.W <= 0 || ab.W <= 0 || ab.H <= 0 {
-		// Initial layout frame before LayoutBounds are populated.
-		activeBtn.Background(fill).Shadow(0, 1, 3, 0, shadow)
-		return
-	}
-	rx := ab.X - tb.X
-	ry := ab.Y - tb.Y
-	rw := ab.W
-	rh := ab.H
+type glidingPillMatch string
 
-	inited := gui.Local(track, "arc-pill-init", func() bool { return false })
-	if !*inited {
-		*inited = true
-		track.Jump("pill-x", rx)
-		track.Jump("pill-y", ry)
-		track.Jump("pill-w", rw)
-		track.Jump("pill-h", rh)
-	}
-	px := track.AnimateTo("pill-x", rx, springMorph)
-	py := track.AnimateTo("pill-y", ry, springMorph)
-	pw := track.AnimateTo("pill-w", rw, springMorph)
-	ph := track.AnimateTo("pill-h", rh, springMorph)
-
-	track.Draw(func(p *gui.Painter, r gui.Rect) {
-		pill := gui.Rect{X: r.X + px, Y: r.Y + py, W: pw, H: ph}
-		rad := radius
-		if maxR := pill.H / 2; rad > maxR {
-			rad = maxR
-		}
-		p.Shadow(pill, rad, 0, 1, 3, 0, shadow)
-		p.Fill(pill, fill, rad)
-	})
+// glidingPillBg paints an Arc UI shared-layout active selection pill strictly
+// behind the active button's icon & text using MyGo 1.0's native Transition.Match
+// (Magic Move). Switching active items glides the pill smoothly across rows/tabs.
+func glidingPillBg(group string, radius float32, fill, shadow style.Color) {
+	gui.Box().PassThrough(true).Style(
+		style.Position(style.Absolute),
+		style.Top(0), style.Right(0), style.Bottom(0), style.Left(0),
+		style.Radius(radius),
+		style.Background(fill),
+		style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Color: shadow}),
+		gui.Animate(&gui.Transition{
+			Animation: springMorph,
+			Match:     glidingPillMatch(group),
+			Position:  true,
+			Size:      true,
+		}),
+	)
 }
+
+// attachGlidingPill is retained for compatibility; callers render glidingPillBg
+// as the first child of the active item so the gliding pill stays behind labels.
+func attachGlidingPill(_ gui.Element, _ gui.Element, _ bool, _ float32, _, _ style.Color) {}
 
 const useMacChrome = runtime.GOOS == "darwin"
 
 // macTrafficLightSpacer reserves exact horizontal clearance for macOS's native
-// top-left traffic light buttons when using mygo.TitleBarHidden. Returns true
-// when spacer room was rendered.
-func (a *App) macTrafficLightSpacer(c *gui.Context) bool {
+// top-left traffic light buttons when using mygo.TitleBarHidden.
+func (a *App) macTrafficLightSpacer() bool {
+	c := gui.Current()
 	if !useMacChrome {
 		return false
 	}
 	tb := c.TitleBar()
-	if tb.Left <= 0 {
+	if tb.Peek().Left <= 0 {
 		return false
 	}
-	w := tb.Left - 12
-	if w < 64 {
-		w = 64
-	}
-	gui.Box(c.Key("mac-traffic-spacer")).Size(w, 20).DragWindow()
+	gui.Box().Key("mac-traffic-spacer").
+		Style(
+			style.Width(func() style.Length {
+				w := tb.Get().Left - 12
+				if w < 64 {
+					w = 64
+				}
+				return style.Px(w)
+			}),
+			style.Height(20),
+		).
+		DragWindow()
 	return true
 }
 
-// topRightChrome renders the top-right window controls slot:
-//   - macOS: empty (native traffic lights are top-left; account/settings live in
-//     the top-right of the left sidebar)
-//   - Windows / Linux: hairline separator + integrated monochrome window controls
-func (a *App) topRightChrome(c *gui.Context) {
+// topRightChrome renders the top-right window controls slot on Windows/Linux.
+func (a *App) topRightChrome() {
 	if useMacChrome {
 		return
 	}
-	gui.Box(c).Width(1).Height(18).Background(a.pal.surfaceMuted)
-	a.windowControls(c)
+	gui.Box().Style(style.Width(1), style.Height(18), style.Background(a.pal.surfaceMuted))
+	a.windowControls()
 }
 
 // windowControls renders integrated monochrome frameless window buttons
 // (minimize, maximize/restore with Windows 11 Snap Layouts support, close).
-func (a *App) windowControls(c *gui.Context) {
+func (a *App) windowControls() {
 	maximized := a.win != nil && a.win.IsMaximized()
 
-	gui.Row(c.Key("win-controls")).Gap(2).AlignItems(gui.Center).Children(func() {
+	gui.Row().Key("win-controls").Style(style.Gap(2), style.Align(style.Center)).Children(func() {
 		// Minimize.
-		minBtn := gui.ButtonBase(c.Key("win-min")).
-			Size(30, 28).
-			Center().
-			Radius(8).
+		gui.ButtonBase().Key("win-min").
+			Style(
+				style.Width(30), style.Height(28),
+				style.Align(style.Center), style.Justify(style.Center),
+				style.Radius(8),
+				style.Background(style.Transparent),
+				style.TextColor(a.pal.inkSecondary),
+				style.Hover(style.Background(a.pal.surfaceMuted), style.TextColor(a.pal.ink)),
+				style.Pressed(style.Background(a.pal.surfaceActive), style.TextColor(a.pal.ink)),
+				gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+			).
 			Label(a.t("win.minimize")).
 			Tooltip(a.t("win.minimize")).
 			OnClick(func() {
 				if a.win != nil {
 					a.win.Minimize()
 				}
-			})
-		minBg := gui.Transparent
-		minFg := a.pal.inkSecondary
-		if minBtn.Pressed() {
-			minBg = a.pal.surfaceActive
-			minFg = a.pal.ink
-		} else if minBtn.Hovered() {
-			minBg = a.pal.surfaceMuted
-			minFg = a.pal.ink
-		}
-		minBtn.Background(minBtn.AnimateColor("bg", minBg, animFast)).
-			TextColor(minBtn.AnimateColor("fg", minFg, animFast)).
+			}).
 			Children(func() {
-				gui.Icon(c, iconMinimize).Size(13, 13)
+				gui.Icon(iconMinimize).Style(style.Width(13), style.Height(13))
 			})
 
 		// Maximize / Restore (with Windows 11 Snap Layouts via MaximizeButton).
@@ -613,10 +553,17 @@ func (a *App) windowControls(c *gui.Context) {
 			maxTip = a.t("win.restore")
 			maxIcon = iconRestore
 		}
-		maxBtn := gui.ButtonBase(c.Key("win-max")).
-			Size(30, 28).
-			Center().
-			Radius(8).
+		gui.ButtonBase().Key("win-max").
+			Style(
+				style.Width(30), style.Height(28),
+				style.Align(style.Center), style.Justify(style.Center),
+				style.Radius(8),
+				style.Background(style.Transparent),
+				style.TextColor(a.pal.inkSecondary),
+				style.Hover(style.Background(a.pal.surfaceMuted), style.TextColor(a.pal.ink)),
+				style.Pressed(style.Background(a.pal.surfaceActive), style.TextColor(a.pal.ink)),
+				gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+			).
 			Label(maxTip).
 			Tooltip(maxTip).
 			MaximizeButton().
@@ -629,214 +576,205 @@ func (a *App) windowControls(c *gui.Context) {
 				} else {
 					a.win.Maximize()
 				}
-			})
-		maxBg := gui.Transparent
-		maxFg := a.pal.inkSecondary
-		if maxBtn.Pressed() {
-			maxBg = a.pal.surfaceActive
-			maxFg = a.pal.ink
-		} else if maxBtn.Hovered() {
-			maxBg = a.pal.surfaceMuted
-			maxFg = a.pal.ink
-		}
-		maxBtn.Background(maxBtn.AnimateColor("bg", maxBg, animFast)).
-			TextColor(maxBtn.AnimateColor("fg", maxFg, animFast)).
+				a.bumpUI()
+			}).
 			Children(func() {
-				gui.Icon(c, maxIcon).Size(12, 12)
+				gui.Icon(maxIcon).Style(style.Width(12), style.Height(12))
 			})
 
 		// Close.
-		closeBtn := gui.ButtonBase(c.Key("win-close")).
-			Size(30, 28).
-			Center().
-			Radius(8).
+		closeHoverBg := style.RGBA(185, 28, 28, 0.14)
+		if a.dark {
+			closeHoverBg = style.RGBA(224, 122, 122, 0.22)
+		}
+		gui.ButtonBase().Key("win-close").
+			Style(
+				style.Width(30), style.Height(28),
+				style.Align(style.Center), style.Justify(style.Center),
+				style.Radius(8),
+				style.Background(style.Transparent),
+				style.TextColor(a.pal.inkSecondary),
+				style.Hover(style.Background(closeHoverBg), style.TextColor(a.pal.danger)),
+				style.Pressed(style.Background(closeHoverBg), style.TextColor(a.pal.danger)),
+				gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+			).
 			Label(a.t("win.close")).
 			Tooltip(a.t("win.close")).
 			OnClick(func() {
 				if a.win != nil {
 					a.win.Close()
 				}
-			})
-		closeBg := gui.Transparent
-		closeFg := a.pal.inkSecondary
-		if closeBtn.Pressed() || closeBtn.Hovered() {
-			if a.dark {
-				closeBg = gui.RGBA(224, 122, 122, 0.22)
-			} else {
-				closeBg = gui.RGBA(185, 28, 28, 0.14)
-			}
-			closeFg = a.pal.danger
-		}
-		closeBtn.Background(closeBtn.AnimateColor("bg", closeBg, animFast)).
-			TextColor(closeBtn.AnimateColor("fg", closeFg, animFast)).
+			}).
 			Children(func() {
-				gui.Icon(c, iconX).Size(13, 13)
+				gui.Icon(iconX).Style(style.Width(13), style.Height(13))
 			})
 	})
 }
 
 // macSidebarHeaderUtilities renders Account and Preferences (plus Help) in the
 // top-right corner of the left sidebar header on macOS.
-func (a *App) macSidebarHeaderUtilities(c *gui.Context) {
-	gui.Row(c.Key("mac-sb-utilities")).Gap(2).AlignItems(gui.Center).Children(func() {
+func (a *App) macSidebarHeaderUtilities() {
+	gui.Row().Key("mac-sb-utilities").Style(style.Gap(2), style.Align(style.Center)).Children(func() {
 		acctTip := a.t("account.openSidebar")
 		if a.accountEmail != "" {
 			acctTip = a.accountEmail
 		}
-		a.iconButton(c, "sb-account", iconUser, acctTip, a.settingsOpen && a.settingsTab == settingsTabAccount).OnClick(func() {
+		a.iconButton("sb-account", iconUser, acctTip, a.settingsOpen && a.settingsTab == settingsTabAccount).OnClick(func() {
 			a.openSettings(settingsTabAccount)
 		})
-		a.iconButton(c, "sb-settings", iconSettings, a.settingsOpenTooltip(), a.settingsOpen && a.settingsTab != settingsTabAccount).OnClick(func() {
+		a.iconButton("sb-settings", iconSettings, a.settingsOpenTooltip(), a.settingsOpen && a.settingsTab != settingsTabAccount).OnClick(func() {
 			a.openSettings(a.settingsTab)
 		})
-		a.iconButton(c, "sb-help-guide", iconHelp, a.t("onboarding.open"), a.onboardingOpen).OnClick(func() {
+		a.iconButton("sb-help-guide", iconHelp, a.t("onboarding.open"), a.onboardingOpen).OnClick(func() {
 			a.openOnboarding()
 		})
 	})
 }
 
 // arcButton is a frameless monochrome Arc button with critically damped press scale.
-func (a *App) arcButton(c *gui.Context, key, label string, primary bool) gui.Element {
-	btn := gui.ButtonBase(c.Key(key)).
-		Padding(8, 14).
-		Radius(radiusControl).
-		AlignItems(gui.Center).
-		Justify(gui.Center)
-	targetBg := a.pal.surfaceMuted
-	targetFg := a.pal.ink
+func (a *App) arcButton(key, label string, primary bool) gui.Element {
+	baseBg := a.pal.surfaceMuted
+	baseFg := a.pal.ink
+	hoverBg := a.pal.surfaceActive
+	pressBg := a.pal.surfaceActive
 	if primary {
-		targetBg = a.pal.controlOn
-		targetFg = a.pal.controlGlyph
+		baseBg = a.pal.controlOn
+		baseFg = a.pal.controlGlyph
+		hoverBg = style.Palette.AccentHover
+		pressBg = a.pal.controlOn
 	}
-	scale := float32(1)
-	if btn.Pressed() {
-		scale = 0.97
-		if !primary {
-			targetBg = a.pal.surfaceActive
-		}
-	} else if btn.Hovered() {
-		if primary {
-			targetBg = c.Theme().AccentHover
-		} else {
-			targetBg = a.pal.surfaceActive
-		}
-	}
-	bg := btn.AnimateColor("bg", targetBg, animFast)
-	fg := btn.AnimateColor("fg", targetFg, animFast)
-	btn.Background(bg).TextColor(fg).AnimatePose(gui.Pose{Scale: scale}, springResponsive).Children(func() {
-		gui.Text(c, label).FontSize(12).Bold().SingleLine()
+	btn := gui.ButtonBase().Key(key).
+		Style(
+			style.Padding(8, 14),
+			style.Radius(radiusControl),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Background(baseBg),
+			style.TextColor(baseFg),
+			style.Hover(style.Background(hoverBg)),
+			style.Pressed(style.Background(pressBg), style.Scale(0.97)),
+			gui.Animate(&gui.Transition{Animation: animFast, Colors: true, Pose: true}),
+		)
+	btn.Children(func() {
+		gui.Text(label).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true))
 	})
 	return btn
 }
 
 // arcDangerButton is a frameless destructive action button for irreversible deletes.
-func (a *App) arcDangerButton(c *gui.Context, key, label string) gui.Element {
-	btn := gui.ButtonBase(c.Key(key)).
-		Padding(8, 14).
-		Radius(radiusControl).
-		AlignItems(gui.Center).
-		Justify(gui.Center)
-	targetBg := a.pal.danger
-	scale := float32(1)
-	if btn.Pressed() {
-		scale = 0.97
-		targetBg = gui.Hex("#B91C1C")
-	} else if btn.Hovered() {
-		targetBg = gui.Hex("#DC2626")
-	}
-	bg := btn.AnimateColor("bg", targetBg, animFast)
-	btn.Background(bg).TextColor(gui.Hex("#FFFFFF")).AnimatePose(gui.Pose{Scale: scale}, springResponsive).Children(func() {
-		gui.Text(c, label).FontSize(12).Bold().SingleLine()
+func (a *App) arcDangerButton(key, label string) gui.Element {
+	btn := gui.ButtonBase().Key(key).
+		Style(
+			style.Padding(8, 14),
+			style.Radius(radiusControl),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Background(a.pal.danger),
+			style.TextColor(style.Hex("#FFFFFF")),
+			style.Hover(style.Background(style.Hex("#DC2626"))),
+			style.Pressed(style.Background(style.Hex("#B91C1C")), style.Scale(0.97)),
+			gui.Animate(&gui.Transition{Animation: animFast, Colors: true, Pose: true}),
+		)
+	btn.Children(func() {
+		gui.Text(label).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true))
 	})
 	return btn
 }
 
 // iconButton is a frameless circular monochrome icon button.
-func (a *App) iconButton(c *gui.Context, key string, icon *gui.SVG, tip string, active bool) gui.Element {
-	btn := gui.ButtonBase(c.Key(key)).Size(32, 32).Center().Radius(radiusPill).Label(tip).Tooltip(tip)
-	targetBg := gui.Transparent
-	targetFg := a.pal.inkSecondary
+func (a *App) iconButton(key string, icon *gui.SVG, tip string, active bool) gui.Element {
+	baseBg := style.Transparent
+	baseFg := a.pal.inkSecondary
 	if active {
-		targetBg = a.pal.surfaceMuted
-		targetFg = a.pal.ink
+		baseBg = a.pal.surfaceMuted
+		baseFg = a.pal.ink
 	}
-	scale := float32(1)
-	if btn.Pressed() {
-		targetBg = a.pal.surfaceActive
-		targetFg = a.pal.ink
-		scale = 0.94
-	} else if btn.Hovered() {
-		targetBg = a.pal.surfaceMuted
-		targetFg = a.pal.ink
-	}
-	bg := btn.AnimateColor("bg", targetBg, animFast)
-	fg := btn.AnimateColor("fg", targetFg, animFast)
-	btn.Background(bg).TextColor(fg).AnimatePose(gui.Pose{Scale: scale}, springResponsive).Children(func() {
-		gui.Icon(c, icon).Size(15, 15)
+	btn := gui.ButtonBase().Key(key).
+		Style(
+			style.Width(32), style.Height(32),
+			style.Align(style.Center), style.Justify(style.Center),
+			style.Radius(radiusPill),
+			style.Background(baseBg),
+			style.TextColor(baseFg),
+			style.Hover(style.Background(a.pal.surfaceMuted), style.TextColor(a.pal.ink)),
+			style.Pressed(style.Background(a.pal.surfaceActive), style.TextColor(a.pal.ink), style.Scale(0.94)),
+			gui.Animate(&gui.Transition{Animation: animFast, Colors: true, Pose: true}),
+		).
+		Label(tip).
+		Tooltip(tip)
+	btn.Children(func() {
+		gui.Icon(icon).Style(style.Width(15), style.Height(15))
 	})
 	return btn
 }
 
 // toolButton is a frameless monochrome toolbar action with tactile spring press.
-func (a *App) toolButton(c *gui.Context, key string, icon *gui.SVG, label string, active bool) gui.Element {
-	btn := gui.ButtonBase(c.Key(key)).Padding(6, 12).Gap(6).Radius(radiusControl).AlignItems(gui.Center)
-	targetBg := gui.Transparent
-	targetFg := a.pal.inkSecondary
+func (a *App) toolButton(key string, icon *gui.SVG, label string, active bool) gui.Element {
+	baseBg := style.Transparent
+	baseFg := a.pal.inkSecondary
+	hoverAttr := style.Hover(style.Background(a.pal.surfaceMuted), style.TextColor(a.pal.ink))
+	pressAttr := style.Pressed(style.Background(a.pal.surfaceActive), style.TextColor(a.pal.ink), style.Scale(0.97))
 	if active {
-		targetBg = a.pal.controlOn
-		targetFg = a.pal.controlGlyph
+		baseBg = a.pal.controlOn
+		baseFg = a.pal.controlGlyph
+		hoverAttr = style.Hover(style.Background(a.pal.controlOn))
+		pressAttr = style.Pressed(style.Scale(0.97))
 	}
-	scale := float32(1)
-	if btn.Pressed() {
-		scale = 0.97
-		if !active {
-			targetBg = a.pal.surfaceActive
-			targetFg = a.pal.ink
-		}
-	} else if btn.Hovered() && !active {
-		targetBg = a.pal.surfaceMuted
-		targetFg = a.pal.ink
-	}
-	bg := btn.AnimateColor("bg", targetBg, animFast)
-	fg := btn.AnimateColor("fg", targetFg, animFast)
-	btn.Background(bg).TextColor(fg).AnimatePose(gui.Pose{Scale: scale}, springResponsive).Children(func() {
+	btn := gui.ButtonBase().Key(key).
+		Style(
+			style.Padding(6, 12),
+			style.Gap(6),
+			style.Radius(radiusControl),
+			style.Align(style.Center),
+			style.Background(baseBg),
+			style.TextColor(baseFg),
+			hoverAttr,
+			pressAttr,
+			gui.Animate(&gui.Transition{Animation: animFast, Colors: true, Pose: true}),
+		)
+	btn.Children(func() {
 		if icon != nil {
-			gui.Icon(c, icon).Size(14, 14)
+			gui.Icon(icon).Style(style.Width(14), style.Height(14))
 		}
 		if label != "" {
-			gui.Text(c, label).FontSize(12).Bold().SingleLine()
+			gui.Text(label).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true))
 		}
 	})
 	return btn
 }
 
-// arcPillTabs renders an Arc UI segmented tab track whose highlight pill
-// glides smoothly underneath stationary labels (springMorph, 420ms, bounce: 0).
-func (a *App) arcPillTabs(c *gui.Context, group string, selected int, labels []string, onSelect func(int)) {
-	track := gui.Row(c.Key("track-" + group)).
-		Padding(3).
-		Gap(2).
-		Radius(radiusControl).
-		Background(a.pal.pillTrack).
-		AlignItems(gui.Center)
+// arcPillTabs renders an Arc UI segmented tab track.
+func (a *App) arcPillTabs(group string, selected int, labels []string, onSelect func(int)) {
+	track := gui.Row().Key("track-"+group).
+		Style(style.Padding(3), style.Gap(2), style.Radius(radiusControl), style.Background(a.pal.pillTrack), style.Align(style.Center))
 	var activeBtn gui.Element
 	var hasActive bool
 	track.Children(func() {
 		for i, lbl := range labels {
 			idx := i
 			active := selected == idx
-			btn := gui.ButtonBase(c.Key(fmt.Sprintf("%s-%d", group, idx))).
-				Padding(5, 12).
-				Radius(radiusControl - 3).
-				AlignItems(gui.Center).
-				OnClick(func() { onSelect(idx) })
-			targetFg := a.pal.inkSecondary
-			if active || btn.Hovered() {
-				targetFg = a.pal.ink
+			baseFg := a.pal.inkSecondary
+			if active {
+				baseFg = a.pal.ink
 			}
-			fg := btn.AnimateColor("fg", targetFg, animFast)
+			btn := gui.ButtonBase().Key(fmt.Sprintf("%s-%d", group, idx)).
+				Style(
+					style.Padding(5, 12),
+					style.Radius(radiusControl-3),
+					style.Align(style.Center),
+					style.TextColor(baseFg),
+					style.Hover(style.TextColor(a.pal.ink)),
+					gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+				).
+				OnClick(func() {
+					onSelect(idx)
+					a.bumpUI()
+				})
 			btn.Children(func() {
-				gui.Text(c, lbl).FontSize(12).Bold().TextColor(fg).SingleLine()
+				if active {
+					glidingPillBg("pill-"+group, radiusControl-3, a.pal.pillActive, a.pal.shadowResting)
+				}
+				gui.Text(lbl).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true))
 			})
 			if active {
 				activeBtn = btn
@@ -848,16 +786,12 @@ func (a *App) arcPillTabs(c *gui.Context, group string, selected int, labels []s
 }
 
 // arcPillTabsWithIcons is arcPillTabs with leading SVG icons.
-func (a *App) arcPillTabsWithIcons(c *gui.Context, group string, selected int, items []struct {
+func (a *App) arcPillTabsWithIcons(group string, selected int, items []struct {
 	icon  *gui.SVG
 	label string
 }, onSelect func(int)) {
-	track := gui.Row(c.Key("track-" + group)).
-		Padding(3).
-		Gap(2).
-		Radius(radiusControl).
-		Background(a.pal.pillTrack).
-		AlignItems(gui.Center)
+	track := gui.Row().Key("track-"+group).
+		Style(style.Padding(3), style.Gap(2), style.Radius(radiusControl), style.Background(a.pal.pillTrack), style.Align(style.Center))
 	var activeBtn gui.Element
 	var hasActive bool
 	track.Children(func() {
@@ -865,22 +799,32 @@ func (a *App) arcPillTabsWithIcons(c *gui.Context, group string, selected int, i
 			idx := i
 			item := it
 			active := selected == idx
-			btn := gui.ButtonBase(c.Key(fmt.Sprintf("%s-%d", group, idx))).
-				Padding(5, 12).
-				Gap(6).
-				Radius(radiusControl - 3).
-				AlignItems(gui.Center).
-				OnClick(func() { onSelect(idx) })
-			targetFg := a.pal.inkSecondary
-			if active || btn.Hovered() {
-				targetFg = a.pal.ink
+			baseFg := a.pal.inkSecondary
+			if active {
+				baseFg = a.pal.ink
 			}
-			fg := btn.AnimateColor("fg", targetFg, animFast)
+			btn := gui.ButtonBase().Key(fmt.Sprintf("%s-%d", group, idx)).
+				Style(
+					style.Padding(5, 12),
+					style.Gap(6),
+					style.Radius(radiusControl-3),
+					style.Align(style.Center),
+					style.TextColor(baseFg),
+					style.Hover(style.TextColor(a.pal.ink)),
+					gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+				).
+				OnClick(func() {
+					onSelect(idx)
+					a.bumpUI()
+				})
 			btn.Children(func() {
-				if item.icon != nil {
-					gui.Icon(c, item.icon).Size(14, 14).TextColor(fg)
+				if active {
+					glidingPillBg("pill-"+group, radiusControl-3, a.pal.pillActive, a.pal.shadowResting)
 				}
-				gui.Text(c, item.label).FontSize(12).Bold().TextColor(fg).SingleLine()
+				if item.icon != nil {
+					gui.Icon(item.icon).Style(style.Width(14), style.Height(14))
+				}
+				gui.Text(item.label).Style(style.FontSize(12), style.FontWeight(style.Bold), style.SingleLine(true))
 			})
 			if active {
 				activeBtn = btn
@@ -892,90 +836,106 @@ func (a *App) arcPillTabsWithIcons(c *gui.Context, group string, selected int, i
 }
 
 // arcSwitch renders an Arc UI monochrome toggle switch following foundation.css:
-// in dark mode a near-white ON track carries a dark thumb so ON and OFF never
-// blend together; thumb glides with springSnappy (260ms, zero bounce).
-func (a *App) arcSwitch(c *gui.Context, key string, val *bool, onChange func()) gui.Element {
-	on := *val
-	btn := gui.ButtonBase(c.Key(key)).
-		Size(40, 22).
-		Padding(3).
-		Radius(radiusPill).
-		Justify(gui.Start).
-		AlignItems(gui.Center).
+// thumb glides with springSnappy (260ms, zero bounce) via reactive signal.
+func (a *App) arcSwitch(key string, val *bool, onChange func()) gui.Element {
+	sig := a.wireBool(val)
+	btn := gui.ButtonBase().Key(key).
+		Style(
+			style.Width(40), style.Height(22),
+			style.Padding(3),
+			style.Radius(radiusPill),
+			style.Justify(style.Start),
+			style.Align(style.Center),
+			style.Background(func() style.Color {
+				if sig.Get() {
+					return a.pal.controlOn
+				}
+				return a.pal.surfaceActive
+			}),
+			gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+		).
 		OnClick(func() {
-			*val = !*val
+			next := !sig.Peek()
+			*val = next
+			sig.Set(next)
 			if onChange != nil {
 				onChange()
 			}
+			a.bumpUI()
 		})
-	trackTarget := a.pal.surfaceActive
-	thumbTarget := a.pal.inkSecondary
-	thumbX := float32(0)
-	if !a.dark {
-		trackTarget = a.pal.surfaceActive
-		thumbTarget = gui.Hex("#FFFFFF")
-	}
-	if on {
-		trackTarget = a.pal.controlOn
-		thumbTarget = a.pal.controlGlyph
-		thumbX = 18
-	}
-	trackCol := btn.AnimateColor("sw-track", trackTarget, animFast)
-	thumbCol := btn.AnimateColor("sw-thumb", thumbTarget, animFast)
-	tx := btn.AnimateTo("sw-x", thumbX, springSnappy)
-	btn.Background(trackCol).Children(func() {
-		gui.Box(c).
-			Size(16, 16).
-			Radius(radiusPill).
-			Background(thumbCol).
-			Shadow(0, 1, 2, 0, a.pal.shadowResting).
-			Translate(tx, 0)
+	btn.Children(func() {
+		gui.Box().
+			Style(
+				style.Width(16), style.Height(16),
+				style.Radius(radiusPill),
+				style.Background(func() style.Color {
+					if sig.Get() {
+						return a.pal.controlGlyph
+					}
+					if !a.dark {
+						return style.Hex("#FFFFFF")
+					}
+					return a.pal.inkSecondary
+				}),
+				style.X(func() float32 {
+					if sig.Get() {
+						return 18
+					}
+					return 0
+				}),
+				style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: a.pal.shadowResting}),
+				gui.Animate(&gui.Transition{Animation: springSnappy, Colors: true, Pose: true}),
+			)
 	})
 	return btn
 }
 
 // tagChip renders a pure monochrome Arc pill chip.
-func (a *App) tagChip(c *gui.Context, key, label string, active bool) gui.Element {
-	btn := gui.ButtonBase(c.Key(key)).Padding(5, 11).Gap(5).Radius(radiusPill).AlignItems(gui.Center)
-	targetBg := a.pal.surfaceMuted
-	targetFg := a.pal.inkSecondary
+func (a *App) tagChip(key, label string, active bool) gui.Element {
+	baseBg := a.pal.surfaceMuted
+	baseFg := a.pal.inkSecondary
+	hoverAttr := style.Hover(style.Background(a.pal.surfaceActive), style.TextColor(a.pal.ink))
 	if active {
-		targetBg = a.pal.controlOn
-		targetFg = a.pal.controlGlyph
+		baseBg = a.pal.controlOn
+		baseFg = a.pal.controlGlyph
+		hoverAttr = style.Hover(style.Background(a.pal.controlOn))
 	}
-	scale := float32(1)
-	if btn.Pressed() {
-		scale = 0.96
-	} else if btn.Hovered() && !active {
-		targetFg = a.pal.ink
-		targetBg = a.pal.surfaceActive
-	}
-	bg := btn.AnimateColor("bg", targetBg, animFast)
-	fg := btn.AnimateColor("fg", targetFg, animFast)
-	btn.Background(bg).TextColor(fg).AnimatePose(gui.Pose{Scale: scale}, springResponsive).Children(func() {
+	btn := gui.ButtonBase().Key(key).
+		Style(
+			style.Padding(5, 11),
+			style.Gap(5),
+			style.Radius(radiusPill),
+			style.Align(style.Center),
+			style.Background(baseBg),
+			style.TextColor(baseFg),
+			hoverAttr,
+			style.Pressed(style.Scale(0.96)),
+			gui.Animate(&gui.Transition{Animation: animFast, Colors: true, Pose: true}),
+		)
+	btn.Children(func() {
 		if active {
-			gui.Icon(c, iconCheck).Size(11, 11)
+			gui.Icon(iconCheck).Style(style.Width(11), style.Height(11))
 		}
-		gui.Text(c, label).FontSize(12).SingleLine()
+		gui.Text(label).Style(style.FontSize(12), style.SingleLine(true))
 	})
 	return btn
 }
 
 // pillBadge renders a quiet frameless monochrome capsule.
-func (a *App) pillBadge(c *gui.Context, text string, fg, bg gui.Color) {
-	gui.Box(c).Padding(3, 8).Radius(radiusPill).Background(bg).Children(func() {
-		gui.Text(c, text).FontSize(10).Bold().TextColor(fg).SingleLine()
+func (a *App) pillBadge(text string, fg, bg style.Color) {
+	gui.Box().Style(style.Padding(3, 8), style.Radius(radiusPill), style.Background(bg)).Children(func() {
+		gui.Text(text).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
-func (a *App) sectionLabel(c *gui.Context, text string) {
-	gui.Text(c, text).FontSize(11).Bold().TextColor(a.pal.inkMuted).LetterSpacing(0.4)
+func (a *App) sectionLabel(text string) {
+	gui.Text(text).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(a.pal.inkMuted), style.LetterSpacing(0.4))
 }
 
-func (a *App) metaRow(c *gui.Context, label, value string) {
-	gui.Row(c).Gap(8).AlignItems(gui.Center).Children(func() {
-		gui.Text(c, label).Width(72).FontSize(12).TextColor(a.pal.inkMuted).SingleLine()
-		gui.Text(c, value).Grow(1).FontSize(12).TextColor(a.pal.ink).SingleLine()
+func (a *App) metaRow(label, value string) {
+	gui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		gui.Text(label).Style(style.Width(72), style.FontSize(12), style.TextColor(a.pal.inkMuted), style.SingleLine(true))
+		gui.Text(value).Style(style.Grow(1), style.FontSize(12), style.TextColor(a.pal.ink), style.SingleLine(true))
 	})
 }
 
@@ -1008,42 +968,41 @@ func aspectRatioLabel(w, h int) string {
 }
 
 // chromeHairline returns a crisp 1px edge-to-edge panel separator color.
-func (a *App) chromeHairline() gui.Color {
+func (a *App) chromeHairline() style.Color {
 	if a.glassActive {
 		if a.dark {
-			return gui.RGBA(255, 255, 255, 0.11)
+			return style.RGBA(255, 255, 255, 0.11)
 		}
-		return gui.RGBA(0, 0, 0, 0.10)
+		return style.RGBA(0, 0, 0, 0.10)
 	}
 	if a.dark {
-		return gui.RGBA(255, 255, 255, 0.08)
+		return style.RGBA(255, 255, 255, 0.08)
 	}
-	return gui.RGBA(0, 0, 0, 0.09)
+	return style.RGBA(0, 0, 0, 0.09)
 }
 
 // popoverSurface returns a crisp, solid backdrop for floating menus, popovers,
 // and modals so overlay text stays razor-legible even in Frosted Glass mode.
-func (a *App) popoverSurface() gui.Color {
+func (a *App) popoverSurface() style.Color {
 	if !a.glassActive {
 		return a.pal.surfaceRaised
 	}
 	if a.dark {
-		return gui.Hex("#18181D")
+		return style.Hex("#18181D")
 	}
-	return gui.Hex("#FFFFFF")
+	return style.Hex("#FFFFFF")
 }
 
-// paintCheckerboard draws a neutral transparency grid inside r (ideal for
-// transparent PNG/SVG/PSD/WebP assets with either light or dark graphics).
+// paintCheckerboard draws a neutral transparency grid inside r.
 func (a *App) paintCheckerboard(p *gui.Painter, r gui.Rect, cell float32) {
 	if cell < 4 {
 		cell = 10
 	}
-	c1 := gui.Hex("#323238")
-	c2 := gui.Hex("#242429")
+	c1 := style.Hex("#323238")
+	c2 := style.Hex("#242429")
 	if !a.dark {
-		c1 = gui.Hex("#EAEAEF")
-		c2 = gui.Hex("#D4D4DC")
+		c1 = style.Hex("#EAEAEF")
+		c2 = style.Hex("#D4D4DC")
 	}
 	p.Fill(r, c2, 0)
 	for y := r.Y; y < r.Y+r.H; y += cell {
@@ -1067,22 +1026,22 @@ func (a *App) paintCheckerboard(p *gui.Painter, r gui.Rect, cell float32) {
 }
 
 // thumbBgSolidColor returns the solid fill for a non-checker thumbnail background.
-func (a *App) thumbBgSolidColor() (gui.Color, bool) {
+func (a *App) thumbBgSolidColor() (style.Color, bool) {
 	switch a.thumbBg {
 	case "black":
-		return gui.Hex("#09090B"), true
+		return style.Hex("#09090B"), true
 	case "gray":
-		return gui.Hex("#6B7280"), true
+		return style.Hex("#6B7280"), true
 	case "white":
-		return gui.Hex("#F4F4F5"), true
+		return style.Hex("#F4F4F5"), true
 	default:
-		return gui.Transparent, false
+		return style.Transparent, false
 	}
 }
 
 // applyThumbBg styles an image container element according to the global
 // Thumbnail Background preference ("", "black", "gray", "white", "checker").
-func (a *App) applyThumbBg(el gui.Element, fallback gui.Color, cell float32) {
+func (a *App) applyThumbBg(el gui.Element, fallback style.Color, cell float32) {
 	if a.thumbBg == "checker" {
 		el.Draw(func(p *gui.Painter, r gui.Rect) {
 			a.paintCheckerboard(p, r, cell)
@@ -1090,10 +1049,10 @@ func (a *App) applyThumbBg(el gui.Element, fallback gui.Color, cell float32) {
 		return
 	}
 	if col, ok := a.thumbBgSolidColor(); ok {
-		el.Background(col)
+		el.Style(style.Background(col))
 		return
 	}
-	el.Background(fallback)
+	el.Style(style.Background(fallback))
 }
 
 // setThumbBg updates the global thumbnail background and refreshes any
@@ -1105,15 +1064,16 @@ func (a *App) setThumbBg(mode string) {
 	a.thumbBg = mode
 	a.syncConfigFromState()
 	if mode != "" {
-		// Evict cached opaque .jpg bitmaps of alpha-capable files so they
-		// reload with real alpha transparency immediately!
 		for _, asset := range a.allAssets {
 			if hasAlphaFormat(asset.Mime, asset.Path) && strings.HasSuffix(strings.ToLower(asset.ThumbnailPath), ".jpg") {
 				delete(a.bitmaps, asset.ID)
+				a.dropBitmapSignal(asset.ID)
 				delete(a.bitmapPaths, asset.ID)
 			}
 		}
 	}
+	a.bumpLib()
+	a.bumpProj()
 }
 
 func hasAlphaFormat(mime, path string) bool {

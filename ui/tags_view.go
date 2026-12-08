@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 
 	"raglex/internal/model"
@@ -12,18 +13,22 @@ import (
 
 // buildTagContextMenu populates a rich right-click menu shared
 // by both sidebar tags and the Tag Manager popup.
-func (a *App) buildTagContextMenu(m *gui.Menu, tg model.Tag, services gui.Services) {
+func (a *App) buildTagContextMenu(m *gui.Menu, tg model.Tag) {
+	c := gui.Current()
+	a.styleMenu(m)
 	tagID := tg.ID
 	children := a.tagChildren[tagID]
 
-	if a.menuItem(m, iconPlus, a.t("tags.addChild"), "", false).Chosen() {
+	a.menuItem(m, iconPlus, a.t("tags.addChild"), "", false).OnClick(func() {
 		a.newChildParentID = tagID
 		a.newChildTagName = ""
 		a.tagManagerOpen = true
-	}
-	if a.menuItem(m, iconEdit, a.t("tags.edit"), "", false).Chosen() {
+		a.bumpModal()
+	})
+	a.menuItem(m, iconEdit, a.t("tags.edit"), "", false).OnClick(func() {
 		a.openEditTagModal(tg)
-	}
+		a.bumpModal()
+	})
 
 	siblings := a.tagChildren[tg.ParentID]
 	if len(siblings) > 1 {
@@ -35,46 +40,50 @@ func (a *App) buildTagContextMenu(m *gui.Menu, tg model.Tag, services gui.Servic
 			}
 		}
 		if idx > 0 {
-			if a.menuItem(m, iconChevronUp, a.t("common.moveUp"), "", false).Chosen() {
+			a.menuItem(m, iconChevronUp, a.t("common.moveUp"), "", false).OnClick(func() {
 				a.moveTagOrder(tagID, -1)
-			}
+				a.bumpNav()
+				a.bumpModal()
+			})
 		}
 		if idx >= 0 && idx < len(siblings)-1 {
-			if a.menuItem(m, iconChevronDown, a.t("common.moveDown"), "", false).Chosen() {
+			a.menuItem(m, iconChevronDown, a.t("common.moveDown"), "", false).OnClick(func() {
 				a.moveTagOrder(tagID, 1)
-			}
+				a.bumpNav()
+				a.bumpModal()
+			})
 		}
 	}
 
 	// Move to parent submenu (cycle-safe).
 	forbidden := a.tagDescendantSet(tagID)
 	a.menuSub(m, iconFolder, a.t("tags.moveTo"), func(sm *gui.Menu) {
-		if a.menuRadio(sm, a.t("tags.noParent"), tg.ParentID == "").Chosen() {
+		a.menuRadio(sm, a.t("tags.noParent"), tg.ParentID == "").OnClick(func() {
 			a.moveTagParent(tagID, "")
-		}
+		})
 		sm.Separator()
 		for _, cand := range a.tags {
 			cnd := cand
 			if forbidden[cnd.ID] {
 				continue
 			}
-			if a.menuRadio(sm, cnd.Name, tg.ParentID == cnd.ID).Chosen() {
+			a.menuRadio(sm, cnd.Name, tg.ParentID == cnd.ID).OnClick(func() {
 				a.moveTagParent(tagID, cnd.ID)
-			}
+			})
 		}
 	})
 
 	// Tag color submenu (8 curated studio colors + neutral default).
 	a.menuSub(m, iconPalette, a.t("tags.color"), func(sm *gui.Menu) {
-		if a.menuRadio(sm, a.t("tags.colorDefault"), tg.Color == "").Chosen() {
+		a.menuRadio(sm, a.t("tags.colorDefault"), tg.Color == "").OnClick(func() {
 			a.setTagColor(tagID, "")
-		}
+		})
 		sm.Separator()
 		for _, opt := range tagColorPalette {
 			ch := opt
-			if a.menuRadio(sm, a.t(ch.key), strings.EqualFold(tg.Color, ch.hex)).Chosen() {
+			a.menuRadio(sm, a.t(ch.key), strings.EqualFold(tg.Color, ch.hex)).OnClick(func() {
 				a.setTagColor(tagID, ch.hex)
-			}
+			})
 		}
 	})
 
@@ -85,206 +94,208 @@ func (a *App) buildTagContextMenu(m *gui.Menu, tg model.Tag, services gui.Servic
 		if a.expandedTags[tagID] {
 			lbl = a.t("tags.collapse")
 		}
-		if a.menuItem(m, iconChevronDown, lbl, "", false).Chosen() {
+		a.menuItem(m, iconChevronDown, lbl, "", false).OnClick(func() {
 			a.toggleTagExpand(tagID)
-		}
+			a.bumpNav()
+			a.bumpModal()
+		})
 	}
-	if a.menuItem(m, iconChevronDown, a.t("tags.expandAll"), "", false).Chosen() {
+	a.menuItem(m, iconChevronDown, a.t("tags.expandAll"), "", false).OnClick(func() {
 		a.expandAllTags(true)
-	}
-	if a.menuItem(m, iconChevronRgt, a.t("tags.collapseAll"), "", false).Chosen() {
+		a.bumpNav()
+		a.bumpModal()
+	})
+	a.menuItem(m, iconChevronRgt, a.t("tags.collapseAll"), "", false).OnClick(func() {
 		a.expandAllTags(false)
-	}
+		a.bumpNav()
+		a.bumpModal()
+	})
 
 	m.Separator()
 
-	if a.menuItem(m, iconCopy, a.t("tags.copyName"), "", false).Chosen() {
-		services.WriteClipboard(tg.Name)
-		a.status = a.t("common.copied")
-	}
+	a.menuItem(m, iconCopy, a.t("tags.copyName"), "", false).OnClick(func() {
+		c.Clipboard().SetText(tg.Name)
+		a.notify(a.t("common.copied"))
+	})
 	if !a.tagManagerOpen {
-		if a.menuItem(m, iconTag, a.t("tags.manage"), "", false).Chosen() {
+		a.menuItem(m, iconTag, a.t("tags.manage"), "", false).OnClick(func() {
 			a.tagManagerOpen = true
-		}
+			a.bumpModal()
+		})
 	}
 
 	m.Separator()
 
-	if a.menuItem(m, iconTrash, a.t("tag.delete"), "Del", true).Chosen() {
+	a.menuItem(m, iconTrash, a.t("tag.delete"), "Del", true).OnClick(func() {
 		a.deleteTagPrompt(tagID)
-	}
+	})
 }
 
 // tagManagerModal renders a sleek, flat divider-separated Tag Manager matching
 // our Preferences & Watch Folders design language, with full-row expand/collapse,
 // smooth spring drag-and-drop ordering, and crisp hierarchical guide lines.
-func (a *App) tagManagerModal(c *gui.Context) {
-	if !a.tagManagerOpen {
-		return
-	}
-	a.ensureTagTree()
-	services := c.Services()
+func (a *App) tagManagerModal() {
+	a.styledDialog("tag-manager-modal", &a.tagManagerOpen, 660, 550, func(_ gui.Element) {
+		a.ensureTagTree()
+		searchSig := a.wireString(&a.tagSearch)
+		rootNameSig := a.wireString(&a.newRootTagName)
 
-	gui.DialogBase(c.Key("tag-manager-modal"), &a.tagManagerOpen, func(backdrop, panel gui.Element) {
-		backdrop.Background(gui.RGBA(0, 0, 0, 0.56))
-		panel.
-			Width(660).
-			Height(550).
-			Radius(radiusSurface).
-			Clip().
-			Background(a.popoverSurface()).
-			Border(1, a.chromeHairline()).
-			Shadow(0, 22, 54, 0, a.pal.shadowFloating)
-		applyBlurReveal(panel, "tag-manager-modal", 0)
-
-		gui.Column(c).Fill().Children(func() {
+		gui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			// Sleek unified header separated by a crisp 1px hairline.
-			gui.Row(c).
-				Height(54).
-				Padding(0, 18).
-				Gap(8).
-				AlignItems(gui.Center).
-				BorderWidth(0, 0, 1, 0).
-				BorderColor(a.chromeHairline()).
+			gui.Row().
+				Style(style.Height(54), style.Padding(0, 18), style.Gap(8), style.Align(style.Center), style.BorderColor(a.chromeHairline()), style.BorderWidth(0, 0, 1, 0)).
 				Children(func() {
-					gui.Icon(c, iconTag).Size(15, 15).TextColor(a.pal.ink)
-					gui.Text(c, a.t("tags.manage")).FontSize(14.5).Bold().SingleLine()
-					if a.showSidebarCounts {
-						a.pillBadge(c, strconv.Itoa(len(a.tags)), a.pal.inkSecondary, a.pal.surfaceMuted)
-					}
+					gui.Icon(iconTag).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.ink))
+					gui.Text(a.t("tags.manage")).Style(style.FontSize(14.5), style.FontWeight(style.Bold), style.SingleLine(true))
+					gui.Dynamic(func() {
+						a.modalRev.Get()
+						a.navRev.Get()
+						if a.showSidebarCounts {
+							a.pillBadge(strconv.Itoa(len(a.tags)), a.pal.inkSecondary, a.pal.surfaceMuted)
+						}
+					})
 
-					gui.Spacer(c)
+					gui.Spacer()
 
-					gui.SearchField(c.Key("tm-search"), &a.tagSearch).
-						Placeholder(a.t("tags.search")).
-						Width(176)
+					gui.SearchField(searchSig).
+						Placeholder(a.t("tags.search")).Key("tm-search").
+						Style(style.Width(176))
 
-					a.toolButton(c, "tm-exp-all", nil, a.t("tags.expandAll"), false).OnClick(func() {
+					a.toolButton("tm-exp-all", nil, a.t("tags.expandAll"), false).OnClick(func() {
 						a.expandAllTags(true)
+						a.bumpNav()
+						a.bumpModal()
 					})
-					a.toolButton(c, "tm-col-all", nil, a.t("tags.collapseAll"), false).OnClick(func() {
+					a.toolButton("tm-col-all", nil, a.t("tags.collapseAll"), false).OnClick(func() {
 						a.expandAllTags(false)
+						a.bumpNav()
+						a.bumpModal()
 					})
-					a.iconButton(c, "tm-close", iconX, a.t("common.close"), false).OnClick(func() {
+					a.iconButton("tm-close", iconX, a.t("common.close"), false).OnClick(func() {
 						a.tagManagerOpen = false
+						a.bumpModal()
 					})
 				})
 
 			// Compact flat quick-create bar with refined color dots.
-			gui.Row(c).
-				Padding(10, 18).
-				Gap(10).
-				AlignItems(gui.Center).
-				BorderWidth(0, 0, 1, 0).
-				BorderColor(a.chromeHairline()).
+			gui.Row().
+				Style(style.Padding(10, 18), style.Gap(10), style.Align(style.Center), style.BorderColor(a.chromeHairline()), style.BorderWidth(0, 0, 1, 0)).
 				Children(func() {
-					gui.TextInput(c.Key("tm-new-root"), &a.newRootTagName).
+					gui.TextInput(rootNameSig).
 						Placeholder(a.t("tags.addRoot")).
-						Grow(1).
 						OnSubmit(func() {
 							a.createTagWithParentAndColor(a.newRootTagName, "", a.newRootTagColor)
 							a.newRootTagName = ""
-						})
-					if a.showTagColors {
-						a.tagColorDots(c, "tm-root-col", a.newRootTagColor, func(hex string) {
-							a.newRootTagColor = hex
-						})
-					}
-					a.arcButton(c, "tm-add-root-btn", "+ "+a.t("tag.create"), true).OnClick(func() {
+							rootNameSig.Set("")
+							a.bumpModal()
+						}).Key("tm-new-root").
+						Style(style.Grow(1))
+
+					gui.Dynamic(func() {
+						a.modalRev.Get()
+						if a.showTagColors {
+							a.tagColorDots("tm-root-col", a.newRootTagColor, func(hex string) {
+								a.newRootTagColor = hex
+								a.bumpModal()
+							})
+						}
+					})
+					a.arcButton("tm-add-root-btn", "+ "+a.t("tag.create"), true).OnClick(func() {
 						a.createTagWithParentAndColor(a.newRootTagName, "", a.newRootTagColor)
 						a.newRootTagName = ""
+						rootNameSig.Set("")
+						a.bumpModal()
 					})
 				})
 
 			// Scrollable flat divider-separated hierarchical tree.
-			gui.Scroll(c.Key("tm-scroll")).Grow(1).FillWidth().Children(func() {
-				gui.Column(c).FillWidth().Padding(8, 14, 14, 14).Gap(2).Children(func() {
-					roots := a.tagChildren[""]
-					q := strings.ToLower(strings.TrimSpace(a.tagSearch))
-					if len(roots) == 0 {
-						gui.Column(c).
-							FillWidth().
-							Padding(48, 24).
-							Gap(10).
-							Center().
-							Children(func() {
-								gui.Icon(c, iconTag).Size(24, 24).TextColor(a.pal.inkFaint)
-								gui.Text(c, a.t("tags.empty")).FontSize(14).Bold()
-								gui.Text(c, a.t("tags.emptyHint")).
-									FontSize(12).
-									TextColor(a.pal.inkSecondary).
-									TextAlign(gui.Center)
-							})
-						return
-					}
+			smoothScrollView(nil).Key("tm-scroll").Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+				gui.Dynamic(func() {
+					a.modalRev.Get()
+					a.navRev.Get()
+					a.ensureTagTree()
+					q := strings.ToLower(strings.TrimSpace(searchSig.Get()))
+					gui.Column().Style(style.Width(style.Fill), style.Padding(8, 14, 14, 14), style.Gap(2)).Children(func() {
+						roots := a.tagChildren[""]
+						if len(roots) == 0 {
+							gui.Column().
+								Style(style.Width(style.Fill), style.Padding(48, 24), style.Gap(10), style.Align(style.Center), style.Justify(style.Center)).
+								Children(func() {
+									gui.Icon(iconTag).Style(style.Width(24), style.Height(24), style.TextColor(a.pal.inkFaint))
+									gui.Text(a.t("tags.empty")).Style(style.FontSize(14), style.FontWeight(style.Bold))
+									gui.Text(a.t("tags.emptyHint")).
+										Style(style.FontSize(12), style.TextColor(a.pal.inkSecondary), style.TextAlign(style.Center))
+								})
+							return
+						}
 
-					shown := 0
-					for _, root := range roots {
-						if q != "" && !a.tagBranchMatches(root.ID, q) {
-							continue
+						shown := 0
+						for _, root := range roots {
+							if q != "" && !a.tagBranchMatches(root.ID, q) {
+								continue
+							}
+							if shown > 0 {
+								gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Margin(3, 8), style.Background(a.chromeHairline()))
+							}
+							shown++
+							a.tagManagerRow(root, 0, q)
 						}
-						if shown > 0 {
-							gui.Box(c).FillWidth().Height(1).Margin(3, 8).Background(a.chromeHairline())
+						if shown == 0 {
+							gui.Box().Style(style.Width(style.Fill), style.Padding(32), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+								gui.Text(a.t("library.noMatch")).Style(style.FontSize(12), style.TextColor(a.pal.inkSecondary))
+							})
 						}
-						shown++
-						a.tagManagerRow(c, root, 0, q, services)
-					}
-					if shown == 0 {
-						gui.Box(c).FillWidth().Padding(32).Center().Children(func() {
-							gui.Text(c, a.t("library.noMatch")).FontSize(12).TextColor(a.pal.inkSecondary)
-						})
-					}
+					})
 				})
 			})
 
 			// Minimal footer separated by a crisp 1px top hairline.
-			gui.Row(c).
-				Height(50).
-				Padding(0, 18).
-				Gap(10).
-				AlignItems(gui.Center).
-				BorderWidth(1, 0, 0, 0).
-				BorderColor(a.chromeHairline()).
+			gui.Row().
+				Style(style.Height(50), style.Padding(0, 18), style.Gap(10), style.Align(style.Center), style.BorderColor(a.chromeHairline()), style.BorderWidth(1, 0, 0, 0)).
 				Children(func() {
-					gui.Text(c, fmt.Sprintf(a.t("tags.summary"), len(a.tags), len(a.tagChildren[""]))).
-						FontSize(11.5).
-						TextColor(a.pal.inkMuted).
-						Grow(1).
-						SingleLine()
-					a.arcButton(c, "tm-done", a.t("common.done"), true).OnClick(func() {
+					gui.Dynamic(func() {
+						a.modalRev.Get()
+						a.navRev.Get()
+						gui.Textf(a.t("tags.summary"), len(a.tags), len(a.tagChildren[""])).
+							Style(style.FontSize(11.5), style.TextColor(a.pal.inkMuted), style.Grow(1), style.SingleLine(true))
+					})
+					a.arcButton("tm-done", a.t("common.done"), true).OnClick(func() {
 						a.tagManagerOpen = false
+						a.bumpModal()
 					})
 				})
 		})
 	})
 }
 
-func (a *App) tagColorDots(c *gui.Context, keyPrefix, selected string, onPick func(string)) {
-	gui.Row(c).Gap(5).AlignItems(gui.Center).Children(func() {
+func (a *App) tagColorDots(keyPrefix, selected string, onPick func(string)) {
+	gui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 		// Neutral (clear color) dot.
-		noneOn := selected == ""
-		noneBtn := gui.ButtonBase(c.Key(keyPrefix+"-none")).
-			Size(14, 14).
-			Radius(radiusPill).
-			Background(a.pal.surfaceMuted).
+		noneAttrs := []style.Attr{
+			style.Width(14), style.Height(14),
+			style.Radius(radiusPill), style.Background(a.pal.surfaceMuted),
+		}
+		if selected == "" {
+			noneAttrs = append(noneAttrs, style.BorderWidth(1.5), style.BorderColor(a.pal.controlOn))
+		}
+		gui.ButtonBase().Key(keyPrefix+"-none").
+			Style(noneAttrs...).
 			Tooltip(a.t("tags.colorDefault")).
 			OnClick(func() { onPick("") })
-		if noneOn {
-			noneBtn.Border(1.5, a.pal.controlOn)
-		}
 		for i, opt := range tagColorPalette {
 			ch := opt
 			if col, ok := parseHexColor(ch.hex); ok {
-				on := strings.EqualFold(selected, ch.hex)
-				dot := gui.ButtonBase(c.Key(fmt.Sprintf("%s-%d", keyPrefix, i))).
-					Size(14, 14).
-					Radius(radiusPill).
-					Background(col).
+				attrs := []style.Attr{
+					style.Width(14), style.Height(14),
+					style.Radius(radiusPill), style.Background(col),
+				}
+				if strings.EqualFold(selected, ch.hex) {
+					attrs = append(attrs, style.BorderWidth(2), style.BorderColor(a.pal.ink))
+				}
+				gui.ButtonBase().Key(fmt.Sprintf("%s-%d", keyPrefix, i)).
+					Style(attrs...).
 					Tooltip(a.t(ch.key)).
 					OnClick(func() { onPick(ch.hex) })
-				if on {
-					dot.Border(2, a.pal.ink)
-				}
 			}
 		}
 	})
@@ -302,7 +313,7 @@ func (a *App) tagBranchMatches(id, q string) bool {
 	return false
 }
 
-func (a *App) tagManagerRow(c *gui.Context, tg model.Tag, depth int, q string, services gui.Services) {
+func (a *App) tagManagerRow(tg model.Tag, depth int, q string) {
 	children := a.tagChildren[tg.ID]
 	hasChildren := len(children) > 0
 	expanded := a.expandedTags[tg.ID] || q != ""
@@ -313,117 +324,119 @@ func (a *App) tagManagerRow(c *gui.Context, tg model.Tag, depth int, q string, s
 		iconColor = col
 	}
 
-	guideCol := gui.RGBA(255, 255, 255, 0.14)
+	guideCol := style.RGBA(255, 255, 255, 0.14)
 	if !a.dark {
-		guideCol = gui.RGBA(0, 0, 0, 0.12)
+		guideCol = style.RGBA(0, 0, 0, 0.12)
 	}
 
-	gui.Column(c.Key("tm-node-" + tg.ID)).
-		FillWidth().
-		Gap(2).
-		Transition(gui.ElementTransition{
-			Animation: &springSnappy,
-			Position:  true,
-		}).
+	gui.Column().Key("tm-node-"+tg.ID).
+		Style(style.Width(style.Fill), style.Gap(2), gui.Animate(&gui.Transition{Animation: springSnappy, Position: true})).
 		Children(func() {
-			row := gui.ButtonBase(c.Key("tm-row-"+tg.ID)).
-				FillWidth().
-				Padding(7, 8, 7, 8+indent).
-				Gap(8).
-				Radius(8).
-				AlignItems(gui.Center).
+			dragging := gui.NewSignal(false)
+			row := gui.ButtonBase().Key("tm-row-"+tg.ID).
+				Style(
+					style.Width(style.Fill), style.Padding(7, 8, 7, 8+indent), style.Gap(8), style.Radius(8), style.Align(style.Center),
+					style.Background(func() style.Color {
+						if dragging.Get() {
+							return a.pal.surfaceMuted
+						}
+						return style.Transparent
+					}),
+					style.Opacity(func() float32 {
+						if dragging.Get() {
+							return 0.24
+						}
+						return 1
+					}),
+					style.Hover(style.Background(a.settingsRowHoverBg())),
+					gui.Animate(&gui.Transition{Animation: animFast, Colors: true, Opacity: true}),
+				).
 				OnClick(func() {
 					if hasChildren {
 						a.toggleTagExpand(tg.ID)
+						a.bumpNav()
+						a.bumpModal()
 					} else {
 						a.tagManagerOpen = false
 						a.handleNav("tag:" + tg.ID)
+						a.bumpModal()
 					}
 				})
 
 			row.Drag(tagReorderDrag{ID: tg.ID}).
+				OnDragging(dragging.Set).
 				PopoverMenu(func(m *gui.Menu) {
-					a.buildTagContextMenu(m, tg, services)
-				}, a.popoverMenuOpts())
-			if d, over := gui.DragOver[tagReorderDrag](row); over && d.ID != tg.ID {
-				a.reorderTagLive(d.ID, tg.ID)
-			}
-			if _, ok := gui.Drop[tagReorderDrag](row); ok {
-				a.lastReorderPair = ""
-			}
-
-			dragging := row.Dragging()
-			targetOp := float32(1.0)
-			if dragging {
-				targetOp = 0.24
-			}
-			if op := row.AnimateTo("drag-op", targetOp, animFast); op < 0.995 {
-				row.Opacity(op)
-			}
-
-			bg := gui.Transparent
-			if dragging {
-				bg = a.pal.surfaceMuted
-			} else if row.Hovered() {
-				bg = a.settingsRowHoverBg()
-			}
-			row.Background(row.AnimateColor("bg", bg, animFast))
+					a.buildTagContextMenu(m, tg)
+				}).
+				OnDragOver(func(d tagReorderDrag, over bool) {
+					if over && d.ID != tg.ID {
+						a.reorderTagLive(d.ID, tg.ID)
+						a.bumpNav()
+						a.bumpModal()
+					}
+				}).
+				OnDrop(func(_ tagReorderDrag, _ gui.Point) {
+					a.lastReorderPair = ""
+				})
 
 			row.Children(func() {
 				if hasChildren {
-					chevBtn := gui.ButtonBase(c.Key("tm-tog-"+tg.ID)).
-						Size(22, 22).
-						Center().
-						Radius(6).
-						Tooltip(a.t("tags.expand")).
-						OnClick(func() { a.toggleTagExpand(tg.ID) })
-					cbg := gui.Transparent
-					cfg := a.pal.inkMuted
-					if chevBtn.Hovered() || chevBtn.Pressed() {
-						cbg = a.pal.surfaceMuted
-						cfg = a.pal.ink
-					}
-					chevRotTarget := float32(0)
+					chevRot := float32(0)
 					if expanded {
-						chevRotTarget = 90
+						chevRot = 90
 					}
-					chevRot := chevBtn.AnimateTo("chev-rot", chevRotTarget, springSnappy)
-					chevBtn.Background(chevBtn.AnimateColor("cbg", cbg, animFast)).
-						TextColor(chevBtn.AnimateColor("cfg", cfg, animFast)).
+					gui.ButtonBase().Key("tm-tog-"+tg.ID).
+						Style(
+							style.Width(22), style.Height(22),
+							style.Align(style.Center), style.Justify(style.Center), style.Radius(6),
+							style.Background(style.Transparent), style.TextColor(a.pal.inkMuted),
+							style.Hover(style.Background(a.pal.surfaceMuted), style.TextColor(a.pal.ink)),
+							style.Pressed(style.Background(a.pal.surfaceMuted), style.TextColor(a.pal.ink)),
+							gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+						).
+						Tooltip(a.t("tags.expand")).
+						OnClick(func() {
+							a.toggleTagExpand(tg.ID)
+							a.bumpNav()
+							a.bumpModal()
+						}).
 						Children(func() {
-							gui.Icon(c, iconChevronRgt).Size(12, 12).Rotate(chevRot)
+							gui.Icon(iconChevronRgt).Style(
+								style.Width(12), style.Height(12),
+								style.Rotate(chevRot),
+								gui.Animate(&gui.Transition{Animation: springSnappy, Pose: true}),
+							)
 						})
 				} else {
-					gui.Box(c).Size(22, 22)
+					gui.Box().Style(style.Width(22), style.Height(22))
 				}
 
-				gui.Icon(c, iconTag).Size(14, 14).TextColor(iconColor)
+				gui.Icon(iconTag).Style(style.Width(14), style.Height(14), style.TextColor(iconColor))
 
-				nameTxt := gui.Text(c, tg.Name).FontSize(13).TextColor(a.pal.ink).Grow(1).SingleLine()
+				nameAttrs := []style.Attr{style.FontSize(13), style.TextColor(a.pal.ink), style.Grow(1), style.SingleLine(true)}
 				if depth == 0 {
-					nameTxt.Bold()
+					nameAttrs = append(nameAttrs, style.FontWeight(style.Bold))
 				}
+				gui.Text(tg.Name).Style(nameAttrs...)
 
 				if hasChildren && !expanded {
-					a.pillBadge(c, fmt.Sprintf("+%d", len(children)), a.pal.inkMuted, a.pal.surfaceMuted)
+					a.pillBadge(fmt.Sprintf("+%d", len(children)), a.pal.inkMuted, a.pal.surfaceMuted)
 				}
 				if a.showSidebarCounts {
 					if cnt := a.tagDisplayCount(tg.ID); cnt > 0 {
-						gui.Text(c, strconv.Itoa(cnt)).
-							FontSize(11.5).
-							TextColor(a.pal.inkMuted).
-							Padding(0, 4).
-							SingleLine()
+						gui.Text(strconv.Itoa(cnt)).
+							Style(style.FontSize(11.5), style.TextColor(a.pal.inkMuted), style.Padding(0, 4), style.SingleLine(true))
 					}
 				}
 
 				// Compact quiet monochrome actions on the right.
-				gui.Row(c).Gap(2).AlignItems(gui.Center).Children(func() {
-					a.miniHeaderButton(c, "tm-view-"+tg.ID, iconEye, a.t("tags.viewAssets"), false).OnClick(func() {
+				gui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+					a.miniHeaderButton("tm-view-"+tg.ID, iconEye, a.t("tags.viewAssets"), false).OnClick(func() {
 						a.tagManagerOpen = false
 						a.handleNav("tag:" + tg.ID)
+						a.bumpModal()
 					})
-					a.miniHeaderButton(c, "tm-addch-"+tg.ID, iconPlus, a.t("tags.addChild"), a.newChildParentID == tg.ID).OnClick(func() {
+					a.miniHeaderButton("tm-addch-"+tg.ID, iconPlus, a.t("tags.addChild"), a.newChildParentID == tg.ID).OnClick(func() {
 						if a.newChildParentID == tg.ID {
 							a.newChildParentID = ""
 							a.newChildTagName = ""
@@ -432,62 +445,66 @@ func (a *App) tagManagerRow(c *gui.Context, tg model.Tag, depth int, q string, s
 							a.newChildTagName = ""
 							a.expandedTags[tg.ID] = true
 						}
+						a.bumpModal()
 					})
-					a.miniHeaderButton(c, "tm-edit-"+tg.ID, iconEdit, a.t("tags.edit"), false).OnClick(func() {
+					a.miniHeaderButton("tm-edit-"+tg.ID, iconEdit, a.t("tags.edit"), false).OnClick(func() {
 						a.openEditTagModal(tg)
+						a.bumpModal()
 					})
-					a.miniHeaderButton(c, "tm-del-"+tg.ID, iconTrash, a.t("tag.delete"), false).OnClick(func() {
+					a.miniHeaderButton("tm-del-"+tg.ID, iconTrash, a.t("tag.delete"), false).OnClick(func() {
 						a.deleteTagPrompt(tg.ID)
 					})
 				})
 			})
 
 			if a.newChildParentID == tg.ID {
-				gui.Row(c.Key("tm-inline-ch-"+tg.ID)).
-					FillWidth().
-					Padding(6, 10, 6, 36+indent).
-					Gap(8).
-					Radius(8).
-					Background(a.settingsRowHoverBg()).
-					AlignItems(gui.Center).
-					Transition(gui.ElementTransition{
-						Animation: &springSmooth,
-						Enter:     &gui.Motion{Y: -4, Opacity: 0, Collapse: true},
-						Exit:      &gui.Motion{Y: -4, Opacity: 0, Collapse: true},
-					}).
+				childSig := a.wireString(&a.newChildTagName)
+				gui.Row().Key("tm-inline-ch-"+tg.ID).
+					Style(
+						style.Width(style.Fill), style.Padding(6, 10, 6, 36+indent), style.Gap(8), style.Radius(8),
+						style.Background(a.settingsRowHoverBg()), style.Align(style.Center),
+						style.Enter(style.Y(-4), style.Opacity(0)),
+						style.Exit(style.Y(-4), style.Opacity(0)),
+						gui.Animate(&gui.Transition{Animation: springSmooth, Opacity: true, Pose: true}),
+					).
 					Children(func() {
-						gui.TextInput(c.Key("tm-ch-in-"+tg.ID), &a.newChildTagName).
+						gui.TextInput(childSig).
 							Placeholder(a.t("tags.addChild")).
-							AutoFocus().
-							Grow(1).
 							OnSubmit(func() {
 								a.createTagWithParent(a.newChildTagName, tg.ID)
 								a.newChildTagName = ""
 								a.newChildParentID = ""
-							})
-						a.arcButton(c, "tm-ch-ok-"+tg.ID, a.t("tag.create"), true).OnClick(func() {
+								childSig.Set("")
+								a.bumpModal()
+							}).Key("tm-ch-in-" + tg.ID).
+							AutoFocus().
+							Style(style.Grow(1))
+
+						a.arcButton("tm-ch-ok-"+tg.ID, a.t("tag.create"), true).OnClick(func() {
 							a.createTagWithParent(a.newChildTagName, tg.ID)
 							a.newChildTagName = ""
 							a.newChildParentID = ""
+							childSig.Set("")
+							a.bumpModal()
 						})
-						a.iconButton(c, "tm-ch-x-"+tg.ID, iconX, a.t("common.cancel"), false).OnClick(func() {
+						a.iconButton("tm-ch-x-"+tg.ID, iconX, a.t("common.cancel"), false).OnClick(func() {
 							a.newChildParentID = ""
 							a.newChildTagName = ""
+							childSig.Set("")
+							a.bumpModal()
 						})
 					})
 			}
 
 			if hasChildren && expanded {
 				lineX := indent + 19
-				chCol := gui.Column(c.Key("tm-ch-" + tg.ID)).
-					FillWidth().
-					Gap(2).
-					Transition(gui.ElementTransition{
-						Animation: &springSnappy,
-						Position:  true,
-						Enter:     &gui.Motion{Y: -4, Opacity: 0, Collapse: true},
-						Exit:      &gui.Motion{Y: -4, Opacity: 0, Collapse: true},
-					}).
+				chCol := gui.Column().Key("tm-ch-"+tg.ID).
+					Style(
+						style.Width(style.Fill), style.Gap(2),
+						style.Enter(style.Y(-4), style.Opacity(0)),
+						style.Exit(style.Y(-4), style.Opacity(0)),
+						gui.Animate(&gui.Transition{Animation: springSnappy, Position: true, Opacity: true, Pose: true}),
+					).
 					Draw(func(p *gui.Painter, r gui.Rect) {
 						if r.H > 6 {
 							p.Fill(gui.Rect{X: r.X + lineX, Y: r.Y + 2, W: 1, H: r.H - 6}, guideCol, 0.5)
@@ -498,7 +515,7 @@ func (a *App) tagManagerRow(c *gui.Context, tg model.Tag, depth int, q string, s
 						if q != "" && !a.tagBranchMatches(ch.ID, q) {
 							continue
 						}
-						a.tagManagerRow(c, ch, depth+1, q, services)
+						a.tagManagerRow(ch, depth+1, q)
 					}
 				})
 			}

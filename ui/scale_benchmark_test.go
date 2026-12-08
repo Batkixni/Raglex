@@ -123,20 +123,20 @@ func TestLargeLibrary100kScale(t *testing.T) {
 	tester := gui.NewTester(app.View, 1440, 900)
 
 	// Warm up initial Bento geometry cache (frame 1), then measure scrolled frame (frame 2)
-	app.layoutMode = layoutBento
-	app.bentoScroll.Y = 2_500_000
+	app.setLayoutMode(layoutBento)
+	app.bentoScroll.ScrollTo(0, 2_500_000)
 	tester.Frame()
 	tBentoFrame := time.Now()
-	app.bentoScroll.Y = 2_500_400
+	app.bentoScroll.ScrollTo(0, 2_500_400)
 	tester.Frame()
 	bentoFrameDur := time.Since(tBentoFrame)
 
 	// Warm up initial Masonry geometry cache (frame 1), then measure scrolled frame (frame 2)
-	app.layoutMode = layoutMasonry
-	app.masonryScroll.Y = 2_500_000
+	app.setLayoutMode(layoutMasonry)
+	app.masonryScroll.ScrollTo(0, 2_500_000)
 	tester.Frame()
 	tMasonryFrame := time.Now()
-	app.masonryScroll.Y = 2_500_400
+	app.masonryScroll.ScrollTo(0, 2_500_400)
 	tester.Frame()
 	masonryFrameDur := time.Since(tMasonryFrame)
 

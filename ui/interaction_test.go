@@ -108,7 +108,7 @@ func TestRealUserClicksEveryControl(t *testing.T) {
 	if r, ok := tt.Find("評分"); !ok {
 		t.Fatal("missing rating label in inspector")
 	} else {
-		tt.ClickAt(r.X+200, r.Y+r.H/2)
+		tt.ClickAt(gui.Point{X: r.X + 200, Y: r.Y + r.H/2})
 		updated, err := lib.Get(sel.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -135,12 +135,12 @@ func TestRealUserClicksEveryControl(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing consolidated file actions button, texts=%v", tt.Texts())
 	}
-	tt.Move(actRect.X+actRect.W/2, actRect.Y+actRect.H/2)
+	tt.MoveTo(gui.Point{X: actRect.X + actRect.W/2, Y: actRect.Y + actRect.H/2})
 	tt.Advance(260 * time.Millisecond)
 	if tt.HasText("開啟檔案") || tt.HasText("複製路徑") {
 		t.Fatalf("hovering file actions button MUST NOT open menu! texts=%v", tt.Texts())
 	}
-	tt.ClickAt(actRect.X+actRect.W/2, actRect.Y+actRect.H/2)
+	tt.ClickAt(gui.Point{X: actRect.X + actRect.W/2, Y: actRect.Y + actRect.H/2})
 	tt.Advance(260 * time.Millisecond)
 	if !tt.HasText("開啟檔案") || !tt.HasText("在資料夾顯示") || !tt.HasText("複製路徑") {
 		t.Fatalf("clicking file actions button did NOT reveal menu options! texts=%v", tt.Texts())
@@ -149,7 +149,7 @@ func TestRealUserClicksEveryControl(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing 複製路徑 item in click menu")
 	}
-	tt.ClickAt(copyRect.X+copyRect.W/2, copyRect.Y+copyRect.H/2)
+	tt.ClickAt(gui.Point{X: copyRect.X + copyRect.W/2, Y: copyRect.Y + copyRect.H/2})
 	tt.Advance(260 * time.Millisecond)
 	if tt.Clipboard() != sel.Path {
 		t.Fatalf("clipboard=%q, want %q", tt.Clipboard(), sel.Path)
@@ -167,7 +167,7 @@ func TestRealUserClicksEveryControl(t *testing.T) {
 	}
 	// Click the popover item (Campaign appears in sidebar too; popover is at right side x > 900).
 	if r, ok := tt.Find("+ 加入專案"); ok {
-		tt.ClickAt(r.X+40, r.Y+r.H+16)
+		tt.ClickAt(gui.Point{X: r.X + 40, Y: r.Y + r.H + 16})
 	}
 	if len(a.inspectorProjects) == 0 {
 		t.Fatalf("asset was not referenced into project via inspector popover menu")
@@ -304,6 +304,7 @@ func TestRealUserClicksEveryControl(t *testing.T) {
 		t.Fatal("editProjOpen stayed false")
 	}
 	a.newProjectName = "Studio 2026"
+	a.syncFieldsToSignals()
 	if err := tt.Click("儲存"); err != nil {
 		t.Fatalf("clicking Save in Edit Project modal failed: %v", err)
 	}
@@ -469,6 +470,7 @@ func TestRealUserClicksEveryControl(t *testing.T) {
 	}
 	a.customCanvas = "#1A1B26"
 	a.themePreset = "custom"
+	a.bumpTheme()
 	tt.Frame()
 	if !a.dark {
 		t.Fatal("expected dark custom canvas hex to resolve to dark appearance")
@@ -624,12 +626,12 @@ func TestGlobalShortcutsAndMarqueeBoxSelection(t *testing.T) {
 		startY := sb.Y + sb.H - 20
 		endX := sb.X + 40
 		endY := sb.Y + 40
-		tt.Press(startX, startY)
-		tt.Move(endX, endY)
+		tt.Press(gui.Point{X: startX, Y: startY}, 0)
+		tt.MoveTo(gui.Point{X: endX, Y: endY})
 		if !a.marqueeDragging {
 			t.Fatalf("[%s] marquee did not enter dragging state (active=%v stage=%+v)", mode, a.marqueeActive, sb)
 		}
-		tt.Release(endX, endY)
+		tt.Release(gui.Point{X: endX, Y: endY})
 
 		got := len(a.selectedAssetIDs())
 		if got < 2 {
@@ -637,7 +639,7 @@ func TestGlobalShortcutsAndMarqueeBoxSelection(t *testing.T) {
 		}
 
 		// Plain click on empty bottom canvas clears selection cleanly.
-		tt.ClickAt(startX, startY)
+		tt.ClickAt(gui.Point{X: sb.X + 40, Y: startY})
 		if len(a.selectedAssetIDs()) != 0 {
 			t.Fatalf("[%s] clicking empty canvas did not clear selection: got %d", mode, len(a.selectedAssetIDs()))
 		}
@@ -702,6 +704,7 @@ func TestGlobalShortcutsAndMarqueeBoxSelection(t *testing.T) {
 		t.Fatalf("F2 did not open Batch Rename modal: open=%v texts=%v", a.renameOpen, tt.Texts())
 	}
 	a.renameTemplate = "shot_{index:02}"
+	a.bumpModal()
 	tt.Frame()
 	if !tt.HasText("shot_01.png") {
 		t.Fatalf("live preview did not render shot_01.png, texts=%v", tt.Texts())
@@ -907,27 +910,33 @@ func TestStacksNativePreviewsAndRefWindowUI(t *testing.T) {
 	}
 	a.updateAvailable = true
 	a.updatePromptOpen = true
+	a.bumpModal()
 	tt.Frame()
 	if !tt.HasText("立即更新並重啟") || !tt.HasText("稍後再說") {
 		t.Fatalf("expected auto-update popup actions, texts=%v", tt.Texts())
 	}
 	a.updatePromptOpen = false
+	a.bumpModal()
 
 	// 5. Web Sources modal (live YouTube & RSS badges) + dedicated Watch Folders modal.
 	a.webImportOpen = true
 	a.webImportURL = "https://youtu.be/dQw4w9WgXcQ\nhttps://example.com/feed.xml"
+	a.bumpModal()
 	tt.Frame()
 	if !tt.HasText("YouTube ×1") || !tt.HasText("RSS/Feed ×1") {
 		t.Fatalf("expected live multi-source detection badges, texts=%v", tt.Texts())
 	}
 	a.webImportOpen = false
+	a.bumpModal()
 
 	a.watchFoldersOpen = true
+	a.bumpModal()
 	tt.Frame()
 	if !tt.HasText("新增資料夾") || !tt.HasText("監控資料夾") {
 		t.Fatalf("expected dedicated Watch Folders modal controls, texts=%v", tt.Texts())
 	}
 	a.watchFoldersOpen = false
+	a.bumpModal()
 
 	// 6. Custom ordering for Tags & Projects + global item count visibility toggle.
 	t1, _ := a.lib.CreateTag("TagOne")
@@ -947,11 +956,13 @@ func TestStacksNativePreviewsAndRefWindowUI(t *testing.T) {
 	// Hide all item counts across sidebar & library header.
 	a.handleNav("tag-all")
 	a.showSidebarCounts = true
+	a.bumpUI()
 	tt.Frame()
 	if !tt.HasText("個素材") {
 		t.Fatalf("expected header items count pill when showSidebarCounts=true, texts=%v", tt.Texts())
 	}
 	a.showSidebarCounts = false
+	a.bumpUI()
 	tt.Frame()
 	if tt.HasText("個素材") {
 		t.Fatalf("expected header items count pill hidden when showSidebarCounts=false, texts=%v", tt.Texts())
@@ -973,6 +984,7 @@ func TestStacksNativePreviewsAndRefWindowUI(t *testing.T) {
 	a.handleNav("tag-all")
 	a.sidebarOpen = true
 	a.inspectorOpen = true
+	a.bumpUI()
 	tt.Frame()
 	if !tt.HasText("+ 匯入") {
 		t.Fatalf("expected topbar visible before Focus Mode, texts=%v", tt.Texts())
@@ -1108,6 +1120,7 @@ func TestFoldersSidebarSwitcherAndSyncBar(t *testing.T) {
 	a.syncDone = 4
 	a.syncTotal = 10
 	a.syncCurrent = "logo_mark.png"
+	a.bumpNav()
 	tt.Advance(250 * time.Millisecond)
 	if !tt.HasText("上傳素材中…") || !tt.HasText("4 / 10") {
 		t.Fatalf("expected sidebar sync bar to render stage & counter, texts=%v", tt.Texts())
@@ -1121,6 +1134,8 @@ func TestFoldersSidebarSwitcherAndSyncBar(t *testing.T) {
 	}
 	a.settingsOpen = false
 	a.syncBusy = false
+	a.bumpUI()
+	a.bumpSettings()
 
 	// 7. Folder Share modal opens from active folder and displays Raglex Cloud Public Share card.
 	a.setSidebarBrowseMode("folders")
@@ -1132,16 +1147,19 @@ func TestFoldersSidebarSwitcherAndSyncBar(t *testing.T) {
 		t.Fatalf("expected Folder Share modal with Cloud Public Share section, texts=%v", tt.Texts())
 	}
 	a.shareOpen = false
+	a.bumpModal()
 
 	// 8. Universal Receive modal recognizes SHR-XXXX-XXXX public codes without needing login.
 	a.accountToken = ""
 	a.pairRecvOpen = true
 	a.pairRecvCode = "SHR-K7M2-9P4Q"
+	a.bumpModal()
 	tt.Advance(250 * time.Millisecond)
 	if !tt.HasText("下載 / 連線") {
 		t.Fatalf("expected Receive modal to switch button to 下載 / 連線 for SHR code, texts=%v", tt.Texts())
 	}
 	a.pairRecvOpen = false
+	a.bumpModal()
 
 	// 9. Markdown preview via raglex.markdown-notes plugin renders formatted headings & body text!
 	mdPath := filepath.Join(srcDir, "esports.md")
@@ -1196,6 +1214,7 @@ func TestFoldersSidebarSwitcherAndSyncBar(t *testing.T) {
 	}
 	a.showSidebarRandom = false
 	a.showSidebarRecent = false
+	a.bumpNav()
 	tt.Frame()
 	if tt.HasText("隨機探索") || tt.HasText("近期新增") {
 		t.Fatalf("expected toggled-off sidebar buttons to be hidden, texts=%v", tt.Texts())
@@ -1205,6 +1224,7 @@ func TestFoldersSidebarSwitcherAndSyncBar(t *testing.T) {
 	}
 	a.showSidebarRandom = true
 	a.showSidebarRecent = true
+	a.bumpNav()
 
 	// 11. Sync & Collab tab is locked when signed out, and unlocks when signed in (plus 20 GB quota bar in Account tab).
 	a.accountToken = ""
@@ -1239,15 +1259,18 @@ func TestFoldersSidebarSwitcherAndSyncBar(t *testing.T) {
 		t.Fatalf("expected E2EE key backup/load/regen controls in Sync & Collab tab, texts=%v", tt.Texts())
 	}
 	a.settingsOpen = false
+	a.bumpSettings()
 
 	// 12. Receive modal detects CLB-XXXX-XXXX collaboration invite codes cleanly.
 	a.pairRecvOpen = true
 	a.pairRecvCode = "CLB-9A2B-7C4D"
+	a.bumpModal()
 	tt.Advance(250 * time.Millisecond)
 	if !tt.HasText("加入協作") {
 		t.Fatalf("expected Receive modal to switch action button to 加入協作 for CLB code, texts=%v", tt.Texts())
 	}
 	a.pairRecvOpen = false
+	a.bumpModal()
 
 	// 13. Full Japanese localization switches sidebar & settings cleanly.
 	a.setLang(i18n.Ja)
@@ -1257,6 +1280,7 @@ func TestFoldersSidebarSwitcherAndSyncBar(t *testing.T) {
 		t.Fatalf("expected Japanese UI across sidebar and Sync & Collab settings, texts=%v", tt.Texts())
 	}
 	a.settingsOpen = false
+	a.bumpSettings()
 	a.setLang(i18n.ZhHant)
 }
 
@@ -1373,12 +1397,12 @@ func TestSidebarSmoothResizeNoGlitch(t *testing.T) {
 	tt.Advance(400 * time.Millisecond)
 
 	// Press directly on the sidebar seam (x=240, y=300) and drag right +60px, then back -20px.
-	tt.Press(240, 300)
+	tt.Press(gui.Point{X: 240, Y: 300}, 0)
 	if !a.sidebarResizing {
 		t.Fatalf("expected pressing x=240 to start sidebar resize, gripX=%v", a.sidebarGripX)
 	}
 	for step := float32(1); step <= 6; step++ {
-		tt.Move(240+step*10, 300)
+		tt.MoveTo(gui.Point{X: 240 + step*10, Y: 300})
 		if !a.sidebarResizing {
 			t.Fatalf("sidebar resize dropped mid-drag at step %v! width=%v", step, a.sidebarWidth)
 		}
@@ -1386,11 +1410,11 @@ func TestSidebarSmoothResizeNoGlitch(t *testing.T) {
 	if a.sidebarWidth < 298 || a.sidebarWidth > 302 {
 		t.Fatalf("expected sidebarWidth ~300 after +60px drag, got %v", a.sidebarWidth)
 	}
-	tt.Move(280, 300)
+	tt.MoveTo(gui.Point{X: 280, Y: 300})
 	if a.sidebarWidth < 278 || a.sidebarWidth > 282 {
 		t.Fatalf("expected sidebarWidth ~280 after dragging back -20px, got %v", a.sidebarWidth)
 	}
-	tt.Release(280, 300)
+	tt.Release(gui.Point{X: 280, Y: 300})
 	if a.sidebarResizing {
 		t.Fatalf("expected sidebarResizing=false after release")
 	}

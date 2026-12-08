@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 
 	"raglex/internal/config"
@@ -18,21 +19,25 @@ import (
 	"raglex/internal/watcher"
 )
 
-func (a *App) styledDialog(c *gui.Context, key string, open *bool, w, h float32, fn func(panel gui.Element)) {
-	gui.DialogBase(c.Key(key), open, func(backdrop, panel gui.Element) {
-		backdrop.Background(gui.RGBA(0, 0, 0, 0.56))
-		panel.
-			Radius(radiusSurface).
-			Clip().
-			Background(a.popoverSurface()).
-			Border(1, a.chromeHairline()).
-			Shadow(0, 22, 54, 0, a.pal.shadowFloating)
+func (a *App) styledDialog(key string, open *bool, w, h float32, fn func(panel gui.Element)) {
+	openSig := a.wireBool(open)
+	gui.DialogBase(openSig, func(backdrop, panel gui.Element) {
+		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.56)))
+		attrs := []style.Attr{
+			style.Radius(radiusSurface),
+			style.Overflow(style.Clip),
+			style.Background(a.popoverSurface()),
+			style.BorderWidth(1),
+			style.BorderColor(a.chromeHairline()),
+			style.Shadow(style.BoxShadow{X: 0, Y: 22, Blur: 54, Color: a.pal.shadowFloating}),
+		}
 		if w > 0 {
-			panel.Width(w)
+			attrs = append(attrs, style.Width(w))
 		}
 		if h > 0 {
-			panel.Height(h)
+			attrs = append(attrs, style.Height(h))
 		}
+		panel.Style(attrs...)
 		applyBlurReveal(panel, key, 0)
 		fn(panel)
 	})
@@ -41,158 +46,158 @@ func (a *App) styledDialog(c *gui.Context, key string, open *bool, w, h float32,
 // quickLookModal is the 1st-Space floating Quick Look pop-up overlay.
 // Pressing Space a second time (or clicking Full View) promotes directly to
 // the full-stage inline viewer without reloading media.
-func (a *App) quickLookModal(c *gui.Context) {
-	if !a.quickLookOpen {
-		return
-	}
-	asset, ok := a.assetByID[a.previewAssetID]
-	if !ok {
-		a.closePreview()
-		return
-	}
-	t := c.Theme()
-	services := c.Services()
-	isVideo := model.MediaKind(asset.Mime) == model.MediaVideo
-	isSVG := model.IsSVG(asset.Mime, asset.Path)
-	isFont := model.IsFont(asset.Mime, asset.Path)
-	isAudio := model.IsAudio(asset.Mime, asset.Path)
-	isPDF := model.IsPDF(asset.Mime, asset.Path)
-	isDoc := a.isPluginDocPreview(asset)
-
-	a.styledDialog(c, "quicklook-modal", &a.quickLookOpen, 920, 660, func(panel gui.Element) {
-		panel.OnShortcut(0, gui.KeyLeft, func() { a.stepPreview(-1) })
-		panel.OnShortcut(0, gui.KeyRight, func() { a.stepPreview(1) })
+func (a *App) quickLookModal() {
+	c := gui.Current()
+	a.styledDialog("quicklook-modal", &a.quickLookOpen, 920, 660, func(panel gui.Element) {
+		panel.OnShortcut(0, gui.KeyLeft, func() { a.stepPreview(-1); a.bumpModal() })
+		panel.OnShortcut(0, gui.KeyRight, func() { a.stepPreview(1); a.bumpModal() })
 		panel.OnShortcut(0, gui.KeySpace, func() {
 			a.promoteQuickLookToFullPreview()
+			a.bumpUI()
 		})
 
-		gui.Column(c).Fill().Children(func() {
-			// Header bar.
-			gui.Row(c).
-				Height(52).
-				Padding(0, 18).
-				Gap(8).
-				AlignItems(gui.Center).
-				Children(func() {
-					gui.Text(c, a.assetName(asset)).Bold().FontSize(14).Grow(1).SingleLine()
-					if asset.Duration > 0 {
-						a.pillBadge(c, formatDuration(asset.Duration), t.TextMuted, a.pal.surface)
-					}
-					if asset.Width > 0 && asset.Height > 0 {
-						a.pillBadge(c, fmt.Sprintf("%d × %d", asset.Width, asset.Height), t.TextMuted, a.pal.surface)
-					}
-					a.pillBadge(c, a.assetExt(asset), t.Text, a.pal.surface)
-					if len(a.assets) > 1 {
-						a.iconButton(c, "ql-prev-img", iconChevronLeft, a.t("preview.prev"), false).OnClick(func() {
-							a.stepPreview(-1)
-						})
-						a.iconButton(c, "ql-next-img", iconChevronRgt, a.t("preview.next"), false).OnClick(func() {
-							a.stepPreview(1)
-						})
-					}
-					a.toolButton(c, "ql-full-view", iconMaximize, a.t("preview.fullView"), false).OnClick(func() {
-						a.promoteQuickLookToFullPreview()
-					})
-					if !asset.Missing && asset.Path != "" {
-						a.iconButton(c, "ql-open", iconExternal, a.t("common.openFile"), false).OnClick(func() {
-							_ = openLocalFile(asset.Path)
-						})
-					}
-					a.iconButton(c, "ql-copy", iconCopy, a.t("common.copyPath"), false).OnClick(func() {
-						services.WriteClipboard(asset.Path)
-						a.notify(a.t("common.copied"))
-					})
-					a.iconButton(c, "ql-close", iconX, a.t("common.close"), false).OnClick(func() {
-						a.closePreview()
-					})
-				})
-
-			// Artwork / Native Format stage.
-			stageBg := a.pal.canvas
-			if a.dark {
-				stageBg = gui.Hex("#0B0B0D")
+		gui.Dynamic(func() {
+			a.modalRev.Get()
+			a.libRev.Get()
+			asset, ok := a.assetByID[a.previewAssetID]
+			if !ok {
+				return
 			}
-			gui.Column(c).Grow(1).FillWidth().Background(stageBg).Center().Padding(18).Gap(12).Children(func() {
-				switch {
-				case isSVG:
-					a.renderSVGStage(c, asset)
-				case isFont:
-					a.renderFontStage(c, asset)
-				case isAudio:
-					a.renderAudioStage(c, asset)
-				case isPDF:
-					a.renderPDFStage(c, asset)
-				case isDoc:
-					a.renderDocumentStage(c, asset)
-				case a.previewVideo != nil:
-					gui.Box(c).Grow(1).FillWidth().Center().Children(func() {
-						gui.Video(c.Key("ql-video-"+asset.ID), a.previewVideo).
-							Fit(gui.Contain).
-							Fill().
-							Radius(8)
-					})
-				case a.previewLoading:
-					gui.Row(c).Gap(8).AlignItems(gui.Center).Children(func() {
-						gui.Spinner(c)
-						gui.Text(c, a.t("preview.loading")).TextColor(t.TextMuted)
-					})
-				case isVideo:
-					gui.Column(c).Center().Gap(10).Children(func() {
-						if bm := a.bitmaps[asset.ID]; bm != nil {
-							gui.Image(c, bm).Fit(gui.Contain).MaxHeight(380).Radius(8)
-						} else {
-							gui.Icon(c, iconVideo).Size(32, 32).TextColor(a.pal.inkMuted)
-						}
-						if a.previewVideoErr != "" {
-							gui.Text(c, a.previewVideoErr).FontSize(12).TextColor(a.pal.inkSecondary).TextAlign(gui.Center)
-							if !a.ffmpeg {
-								dlLabel := a.t("settings.ffmpegDownload")
-								if a.ffmpegInstalling {
-									dlLabel = fmt.Sprintf(a.t("settings.ffmpegDownloading"), a.ffmpegInstallProgress)
-								}
-								a.arcButton(c, "ql-install-ff", dlLabel, true).OnClick(func() {
-									a.installFFmpegAsync()
-								})
-							}
-						}
-					})
-				default:
-					bm := a.previewBitmap
-					if bm == nil {
-						bm = a.bitmaps[asset.ID]
-					}
-					if bm != nil {
-						gui.Image(c, bm).Fit(gui.Contain).Grow(1).Radius(6)
-					} else {
-						gui.Column(c).Center().Gap(8).Children(func() {
-							gui.Icon(c, iconFile).Size(40, 40).TextColor(a.pal.inkFaint)
-							gui.Text(c, a.assetExt(asset)).FontSize(16).Bold().TextColor(a.pal.inkMuted)
-						})
-					}
-				}
-			})
 
-			// Footer: rating + applied tinted tags + Space-to-promote hint.
-			gui.Row(c).
-				Padding(12, 18).
-				Gap(12).
-				AlignItems(gui.Center).
-				Children(func() {
-					a.syncInspectorSelection(false)
-					if a.inspectorAssetID == asset.ID {
-						gui.Rating(c.Key("ql-rating-"+asset.ID), &a.inspectorRating, 5).OnChange(func() {
-							if err := a.lib.SetRating(asset.ID, a.inspectorRating); err == nil {
-								a.reload()
+			isVideo := model.MediaKind(asset.Mime) == model.MediaVideo
+			isSVG := model.IsSVG(asset.Mime, asset.Path)
+			isFont := model.IsFont(asset.Mime, asset.Path)
+			isAudio := model.IsAudio(asset.Mime, asset.Path)
+			isPDF := model.IsPDF(asset.Mime, asset.Path)
+			isDoc := a.isPluginDocPreview(asset)
+
+			gui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+				// Header bar.
+				gui.Row().
+					Style(style.Height(52), style.Padding(0, 18), style.Gap(8), style.Align(style.Center)).
+					Children(func() {
+						gui.Text(a.assetName(asset)).Style(style.FontWeight(style.Bold), style.FontSize(14), style.Grow(1), style.SingleLine(true))
+						if asset.Duration > 0 {
+							a.pillBadge(formatDuration(asset.Duration), style.Palette.TextMuted, a.pal.surface)
+						}
+						if asset.Width > 0 && asset.Height > 0 {
+							a.pillBadge(fmt.Sprintf("%d × %d", asset.Width, asset.Height), style.Palette.TextMuted, a.pal.surface)
+						}
+						a.pillBadge(a.assetExt(asset), style.Palette.Text, a.pal.surface)
+						if len(a.assets) > 1 {
+							a.iconButton("ql-prev-img", iconChevronLeft, a.t("preview.prev"), false).OnClick(func() {
+								a.stepPreview(-1)
+								a.bumpModal()
+							})
+							a.iconButton("ql-next-img", iconChevronRgt, a.t("preview.next"), false).OnClick(func() {
+								a.stepPreview(1)
+								a.bumpModal()
+							})
+						}
+						a.toolButton("ql-full-view", iconMaximize, a.t("preview.fullView"), false).OnClick(func() {
+							a.promoteQuickLookToFullPreview()
+							a.bumpUI()
+						})
+						if !asset.Missing && asset.Path != "" {
+							a.iconButton("ql-open", iconExternal, a.t("common.openFile"), false).OnClick(func() {
+								_ = openLocalFile(asset.Path)
+							})
+						}
+						a.iconButton("ql-copy", iconCopy, a.t("common.copyPath"), false).OnClick(func() {
+							c.Clipboard().SetText(asset.Path)
+							a.notify(a.t("common.copied"))
+						})
+						a.iconButton("ql-close", iconX, a.t("common.close"), false).OnClick(func() {
+							a.closePreview()
+							a.bumpModal()
+						})
+					})
+
+				// Artwork / Native Format stage.
+				stageBg := a.pal.canvas
+				if a.dark {
+					stageBg = style.Hex("#0B0B0D")
+				}
+				gui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Background(stageBg), style.Align(style.Center), style.Justify(style.Center), style.Padding(18), style.Gap(12)).Children(func() {
+					switch {
+					case isSVG:
+						a.renderSVGStage(asset)
+					case isFont:
+						a.renderFontStage(asset)
+					case isAudio:
+						a.renderAudioStage(asset)
+					case isPDF:
+						a.renderPDFStage(asset)
+					case isDoc:
+						a.renderDocumentStage(asset)
+					case a.previewVideo != nil:
+						gui.Box().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+							gui.Video(a.previewVideo).
+								Fit(gui.Contain).Key("ql-video-"+asset.ID).
+								Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(8))
+						})
+					case a.previewLoading:
+						gui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							gui.Spinner()
+							gui.Text(a.t("preview.loading")).Style(style.TextColor(style.Palette.TextMuted))
+						})
+					case isVideo:
+						gui.Column().Style(style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+							if bm := a.bitmaps[asset.ID]; bm != nil {
+								gui.Image(bm).Fit(gui.Contain).Style(style.MaxHeight(380), style.Radius(8))
+							} else {
+								gui.Icon(iconVideo).Style(style.Width(32), style.Height(32), style.TextColor(a.pal.inkMuted))
+							}
+							if a.previewVideoErr != "" {
+								gui.Text(a.previewVideoErr).Style(style.FontSize(12), style.TextColor(a.pal.inkSecondary), style.TextAlign(style.Center))
+								if !a.ffmpeg {
+									dlLabel := a.t("settings.ffmpegDownload")
+									if a.ffmpegInstalling {
+										dlLabel = fmt.Sprintf(a.t("settings.ffmpegDownloading"), a.ffmpegInstallProgress)
+									}
+									a.arcButton("ql-install-ff", dlLabel, true).OnClick(func() {
+										a.installFFmpegAsync()
+									})
+								}
 							}
 						})
-					}
-					gui.Row(c).Gap(6).Grow(1).AlignItems(gui.Center).Children(func() {
-						for _, tg := range a.assetTags[asset.ID] {
-							a.tintedTagChip(c, "ql-tag-"+tg.ID, tg, nil)
+					default:
+						bm := a.previewBitmap
+						if bm == nil {
+							bm = a.bitmaps[asset.ID]
 						}
-					})
-					gui.Text(c, a.t("preview.quickLookHint")).FontSize(11).TextColor(a.pal.inkMuted).SingleLine()
+						if bm != nil {
+							gui.Image(bm).Fit(gui.Contain).Style(style.Grow(1), style.Radius(6))
+						} else {
+							gui.Column().Style(style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
+								gui.Icon(iconFile).Style(style.Width(40), style.Height(40), style.TextColor(a.pal.inkFaint))
+								gui.Text(a.assetExt(asset)).Style(style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.inkMuted))
+							})
+						}
+					}
 				})
+
+				// Footer: rating + applied tinted tags + Space-to-promote hint.
+				gui.Row().
+					Style(style.Padding(12, 18), style.Gap(12), style.Align(style.Center)).
+					Children(func() {
+						a.syncInspectorSelection(false)
+						if a.inspectorAssetID == asset.ID {
+							ratingSig := a.wireInt(&a.inspectorRating)
+							gui.Rating(ratingSig, 5).Key("ql-rating-" + asset.ID).OnChange(func() {
+								if err := a.lib.SetRating(asset.ID, ratingSig.Peek()); err == nil {
+									a.reload()
+								}
+							})
+						}
+						gui.Row().Style(style.Gap(6), style.Grow(1), style.Align(style.Center)).Children(func() {
+							for _, tg := range a.assetTags[asset.ID] {
+								a.tintedTagChip("ql-tag-"+tg.ID, tg, nil)
+							}
+						})
+						gui.Text(a.t("preview.quickLookHint")).Style(style.FontSize(11), style.TextColor(a.pal.inkMuted), style.SingleLine(true))
+					})
+			})
 		})
 	})
 }
@@ -211,76 +216,82 @@ func formatDuration(sec float64) string {
 	return fmt.Sprintf("%d:%02d", m, s)
 }
 
-func (a *App) newProjectModal(c *gui.Context) {
-	if !a.newProjOpen {
-		return
-	}
-	t := c.Theme()
-	a.styledDialog(c, "new-proj-modal", &a.newProjOpen, 450, 0, func(_ gui.Element) {
-		gui.Column(c).Padding(22, 24).Gap(14).Children(func() {
-			gui.Row(c).AlignItems(gui.Center).Children(func() {
-				gui.Text(c, a.t("project.createTitle")).FontSize(16).Bold().Grow(1)
-				a.iconButton(c, "np-close", iconX, a.t("common.close"), false).OnClick(func() {
+func (a *App) newProjectModal() {
+	a.styledDialog("new-proj-modal", &a.newProjOpen, 450, 0, func(_ gui.Element) {
+		gui.Column().Style(style.Padding(22, 24), style.Gap(14)).Children(func() {
+			gui.Row().Style(style.Align(style.Center)).Children(func() {
+				gui.Text(a.t("project.createTitle")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.Grow(1))
+				a.iconButton("np-close", iconX, a.t("common.close"), false).OnClick(func() {
 					a.newProjOpen = false
+					a.bumpModal()
 				})
 			})
 
-			gui.Column(c).Gap(6).Children(func() {
-				a.sectionLabel(c, a.t("project.new"))
-				gui.TextInput(c.Key("np-name"), &a.newProjectName).
+			gui.Column().Style(style.Gap(6)).Children(func() {
+				a.sectionLabel(a.t("project.new"))
+				gui.TextInput(a.wireString(&a.newProjectName)).
 					Placeholder(a.t("project.namePlaceholder")).
+					OnSubmit(func() { a.createProjectFromModal() }).Key("np-name").
 					AutoFocus().
-					FillWidth().
-					OnSubmit(func() { a.createProjectFromModal() })
+					Style(style.Width(style.Fill))
 			})
 
-			gui.Column(c).Gap(6).Children(func() {
-				a.sectionLabel(c, a.t("project.description"))
-				gui.TextInput(c.Key("np-desc"), &a.newProjectDesc).
-					Placeholder(a.t("project.descPlaceholder")).
-					FillWidth()
+			gui.Column().Style(style.Gap(6)).Children(func() {
+				a.sectionLabel(a.t("project.description"))
+				gui.TextInput(a.wireString(&a.newProjectDesc)).
+					Placeholder(a.t("project.descPlaceholder")).Key("np-desc").
+					Style(style.Width(style.Fill))
 			})
 
-			gui.Column(c).Gap(8).Children(func() {
-				a.sectionLabel(c, a.t("project.pickTags"))
-				if len(a.tags) == 0 {
-					gui.Text(c, a.t("project.needTag")).FontSize(12).TextColor(t.TextMuted)
-					gui.Row(c).Gap(6).AlignItems(gui.Center).Children(func() {
-						gui.TextInput(c.Key("np-inline-tag"), &a.newTagName).
-							Placeholder(a.t("tag.new")).
-							Grow(1).
-							OnSubmit(func() {
+			gui.Column().Style(style.Gap(8)).Children(func() {
+				a.sectionLabel(a.t("project.pickTags"))
+				gui.Dynamic(func() {
+					a.modalRev.Get()
+					a.navRev.Get()
+					if len(a.tags) == 0 {
+						gui.Text(a.t("project.needTag")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						gui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							gui.TextInput(a.wireString(&a.newTagName)).
+								Placeholder(a.t("tag.new")).
+								OnSubmit(func() {
+									a.createTag()
+									if a.tagID != "" {
+										a.newProjTags[a.tagID] = true
+									}
+									a.bumpModal()
+								}).Key("np-inline-tag").
+								Style(style.Grow(1))
+
+							gui.Button(a.t("tag.create")).Key("np-inline-tag-btn").OnClick(func() {
 								a.createTag()
 								if a.tagID != "" {
 									a.newProjTags[a.tagID] = true
 								}
+								a.bumpModal()
 							})
-						gui.Button(c.Key("np-inline-tag-btn"), a.t("tag.create")).OnClick(func() {
-							a.createTag()
-							if a.tagID != "" {
-								a.newProjTags[a.tagID] = true
+						})
+					} else {
+						gui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+							for _, tag := range a.tags {
+								tg := tag
+								active := a.newProjTags[tg.ID]
+								a.tagChip("np-tag-"+tg.ID, tg.Name, active).OnClick(func() {
+									a.newProjTags[tg.ID] = !active
+									a.bumpModal()
+								})
 							}
 						})
-					})
-				} else {
-					gui.Row(c).Gap(6).Wrap().Children(func() {
-						for _, tag := range a.tags {
-							tg := tag
-							active := a.newProjTags[tg.ID]
-							a.tagChip(c, "np-tag-"+tg.ID, tg.Name, active).OnClick(func() {
-								a.newProjTags[tg.ID] = !active
-							})
-						}
-					})
-				}
+					}
+				})
 			})
 
-			gui.Divider(c)
-			gui.Row(c).Gap(8).Justify(gui.End).Children(func() {
-				gui.Button(c.Key("np-cancel"), a.t("common.cancel")).OnClick(func() {
+			gui.Divider()
+			gui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+				gui.Button(a.t("common.cancel")).Key("np-cancel").OnClick(func() {
 					a.newProjOpen = false
+					a.bumpModal()
 				})
-				gui.PrimaryButton(c.Key("np-submit"), a.t("project.create")).OnClick(func() {
+				gui.PrimaryButton(a.t("project.create")).Key("np-submit").OnClick(func() {
 					a.createProjectFromModal()
 				})
 			})
@@ -288,56 +299,62 @@ func (a *App) newProjectModal(c *gui.Context) {
 	})
 }
 
-func (a *App) editProjectModal(c *gui.Context) {
-	if !a.editProjOpen || a.projectID == "" {
-		return
-	}
-	a.styledDialog(c, "edit-proj-modal", &a.editProjOpen, 440, 0, func(_ gui.Element) {
-		gui.Column(c).Padding(22, 24).Gap(14).Children(func() {
-			gui.Row(c).AlignItems(gui.Center).Children(func() {
-				gui.Text(c, a.t("project.edit")).FontSize(16).Bold().Grow(1)
-				a.iconButton(c, "ep-close", iconX, a.t("common.close"), false).OnClick(func() {
+func (a *App) editProjectModal() {
+	a.styledDialog("edit-proj-modal", &a.editProjOpen, 440, 0, func(_ gui.Element) {
+		if a.projectID == "" {
+			return
+		}
+		gui.Column().Style(style.Padding(22, 24), style.Gap(14)).Children(func() {
+			gui.Row().Style(style.Align(style.Center)).Children(func() {
+				gui.Text(a.t("project.edit")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.Grow(1))
+				a.iconButton("ep-close", iconX, a.t("common.close"), false).OnClick(func() {
 					a.editProjOpen = false
+					a.bumpModal()
 				})
 			})
 
-			gui.Column(c).Gap(6).Children(func() {
-				a.sectionLabel(c, a.t("project.new"))
-				gui.TextInput(c.Key("ep-name"), &a.newProjectName).
+			gui.Column().Style(style.Gap(6)).Children(func() {
+				a.sectionLabel(a.t("project.new"))
+				gui.TextInput(a.wireString(&a.newProjectName)).
+					OnSubmit(func() { a.saveProjectFromModal() }).Key("ep-name").
 					AutoFocus().
-					FillWidth().
-					OnSubmit(func() { a.saveProjectFromModal() })
+					Style(style.Width(style.Fill))
 			})
 
-			gui.Column(c).Gap(6).Children(func() {
-				a.sectionLabel(c, a.t("project.description"))
-				gui.TextInput(c.Key("ep-desc"), &a.newProjectDesc).
+			gui.Column().Style(style.Gap(6)).Children(func() {
+				a.sectionLabel(a.t("project.description"))
+				gui.TextInput(a.wireString(&a.newProjectDesc)).
 					Placeholder(a.t("project.descPlaceholder")).
-					FillWidth().
-					OnSubmit(func() { a.saveProjectFromModal() })
+					OnSubmit(func() { a.saveProjectFromModal() }).Key("ep-desc").
+					Style(style.Width(style.Fill))
 			})
 
-			if len(a.tags) > 0 {
-				gui.Column(c).Gap(8).Children(func() {
-					a.sectionLabel(c, a.t("project.pickTags"))
-					gui.Row(c).Gap(6).Wrap().Children(func() {
-						for _, tag := range a.tags {
-							tg := tag
-							active := a.newProjTags[tg.ID]
-							a.coloredTagChip(c, "ep-tag-"+tg.ID, tg, active).OnClick(func() {
-								a.newProjTags[tg.ID] = !active
-							})
-						}
+			gui.Dynamic(func() {
+				a.modalRev.Get()
+				if len(a.tags) > 0 {
+					gui.Column().Style(style.Gap(8)).Children(func() {
+						a.sectionLabel(a.t("project.pickTags"))
+						gui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+							for _, tag := range a.tags {
+								tg := tag
+								active := a.newProjTags[tg.ID]
+								a.coloredTagChip("ep-tag-"+tg.ID, tg, active).OnClick(func() {
+									a.newProjTags[tg.ID] = !active
+									a.bumpModal()
+								})
+							}
+						})
 					})
-				})
-			}
+				}
+			})
 
-			gui.Divider(c)
-			gui.Row(c).Gap(8).Justify(gui.End).Children(func() {
-				gui.Button(c.Key("ep-cancel"), a.t("common.cancel")).OnClick(func() {
+			gui.Divider()
+			gui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+				gui.Button(a.t("common.cancel")).Key("ep-cancel").OnClick(func() {
 					a.editProjOpen = false
+					a.bumpModal()
 				})
-				gui.PrimaryButton(c.Key("ep-submit"), a.t("common.save")).OnClick(func() {
+				gui.PrimaryButton(a.t("common.save")).Key("ep-submit").OnClick(func() {
 					a.saveProjectFromModal()
 				})
 			})
@@ -345,67 +362,76 @@ func (a *App) editProjectModal(c *gui.Context) {
 	})
 }
 
-func (a *App) editTagModal(c *gui.Context) {
-	if !a.editTagOpen || a.editTagID == "" {
-		return
-	}
-	a.styledDialog(c, "edit-tag-modal", &a.editTagOpen, 440, 0, func(_ gui.Element) {
-		gui.Column(c).Padding(22, 24).Gap(14).Children(func() {
-			gui.Row(c).AlignItems(gui.Center).Children(func() {
-				gui.Text(c, a.t("tags.edit")).FontSize(16).Bold().Grow(1)
-				a.iconButton(c, "et-close", iconX, a.t("common.close"), false).OnClick(func() {
+func (a *App) editTagModal() {
+	a.styledDialog("edit-tag-modal", &a.editTagOpen, 440, 0, func(_ gui.Element) {
+		if a.editTagID == "" {
+			return
+		}
+		gui.Column().Style(style.Padding(22, 24), style.Gap(14)).Children(func() {
+			gui.Row().Style(style.Align(style.Center)).Children(func() {
+				gui.Text(a.t("tags.edit")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.Grow(1))
+				a.iconButton("et-close", iconX, a.t("common.close"), false).OnClick(func() {
 					a.editTagOpen = false
+					a.bumpModal()
 				})
 			})
 
-			gui.Column(c).Gap(6).Children(func() {
-				a.sectionLabel(c, a.t("tag.new"))
-				gui.TextInput(c.Key("et-name"), &a.editTagName).
+			gui.Column().Style(style.Gap(6)).Children(func() {
+				a.sectionLabel(a.t("tag.new"))
+				gui.TextInput(a.wireString(&a.editTagName)).
+					OnSubmit(func() { a.saveEditTag() }).Key("et-name").
 					AutoFocus().
-					FillWidth().
-					OnSubmit(func() { a.saveEditTag() })
+					Style(style.Width(style.Fill))
 			})
 
-			// Parent tag selector (excludes self & own descendants to prevent cycles).
-			forbidden := a.tagDescendantSet(a.editTagID)
-			parentLabel := a.t("tags.noParent")
-			if a.editTagParentID != "" {
-				if p, ok := a.tagByID[a.editTagParentID]; ok {
-					parentLabel = p.Name
+			gui.Dynamic(func() {
+				a.modalRev.Get()
+				forbidden := a.tagDescendantSet(a.editTagID)
+				parentLabel := a.t("tags.noParent")
+				if a.editTagParentID != "" {
+					if p, ok := a.tagByID[a.editTagParentID]; ok {
+						parentLabel = p.Name
+					}
 				}
-			}
-			gui.Column(c).Gap(6).Children(func() {
-				a.sectionLabel(c, a.t("tags.parent"))
-				gui.PopoverMenuButton(c.Key("et-parent"), parentLabel, func(m *gui.Menu) {
-					if a.menuRadio(m, a.t("tags.noParent"), a.editTagParentID == "").Chosen() {
-						a.editTagParentID = ""
-					}
-					m.Separator()
-					for _, tg := range a.tags {
-						cand := tg
-						if forbidden[cand.ID] {
-							continue
+				gui.Column().Style(style.Gap(6)).Children(func() {
+					a.sectionLabel(a.t("tags.parent"))
+					gui.PopoverMenuButton(parentLabel, func(m *gui.Menu) {
+						a.styleMenu(m)
+						a.menuRadio(m, a.t("tags.noParent"), a.editTagParentID == "").OnClick(func() {
+							a.editTagParentID = ""
+							a.bumpModal()
+						})
+						m.Separator()
+						for _, tg := range a.tags {
+							cand := tg
+							if forbidden[cand.ID] {
+								continue
+							}
+							a.menuRadio(m, cand.Name, a.editTagParentID == cand.ID).OnClick(func() {
+								a.editTagParentID = cand.ID
+								a.bumpModal()
+							})
 						}
-						if a.menuRadio(m, cand.Name, a.editTagParentID == cand.ID).Chosen() {
-							a.editTagParentID = cand.ID
-						}
-					}
-				}, a.popoverMenuBtnOpts()).FillWidth()
-			})
+					}, a.popoverMenuBtnOpts()).Key("et-parent").
+						Style(style.Width(style.Fill))
+				})
 
-			gui.Column(c).Gap(8).Children(func() {
-				a.sectionLabel(c, a.t("tags.color"))
-				a.tagColorDots(c, "et-col", a.editTagColor, func(hex string) {
-					a.editTagColor = hex
+				gui.Column().Style(style.Gap(8)).Children(func() {
+					a.sectionLabel(a.t("tags.color"))
+					a.tagColorDots("et-col", a.editTagColor, func(hex string) {
+						a.editTagColor = hex
+						a.bumpModal()
+					})
 				})
 			})
 
-			gui.Divider(c)
-			gui.Row(c).Gap(8).Justify(gui.End).Children(func() {
-				a.arcButton(c, "et-cancel", a.t("common.cancel"), false).OnClick(func() {
+			gui.Divider()
+			gui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+				a.arcButton("et-cancel", a.t("common.cancel"), false).OnClick(func() {
 					a.editTagOpen = false
+					a.bumpModal()
 				})
-				a.arcButton(c, "et-submit", a.t("common.save"), true).OnClick(func() {
+				a.arcButton("et-submit", a.t("common.save"), true).OnClick(func() {
 					a.saveEditTag()
 				})
 			})
@@ -413,108 +439,113 @@ func (a *App) editTagModal(c *gui.Context) {
 	})
 }
 
-func (a *App) webImportModal(c *gui.Context) {
-	if !a.webImportOpen {
-		return
-	}
-	a.styledDialog(c, "web-import", &a.webImportOpen, 540, 0, func(panel gui.Element) {
-		panel.Padding(18, 20).Children(func() {
-			gui.Column(c).FillWidth().Gap(8).Children(func() {
+func (a *App) webImportModal() {
+	a.styledDialog("web-import", &a.webImportOpen, 540, 0, func(panel gui.Element) {
+		urlSig := a.wireString(&a.webImportURL)
+		panel.Style(style.Padding(18, 20)).Children(func() {
+			gui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 				// Clean single-purpose header for Web Sources.
-				gui.Row(c).FillWidth().Padding(0, 4, 6, 4).Gap(10).AlignItems(gui.Center).Children(func() {
-					gui.Icon(c, iconGlobe).Size(17, 17).TextColor(a.pal.ink)
-					gui.Text(c, a.t("webimport.title")).FontSize(15).Bold().SingleLine()
-					gui.Spacer(c)
-					a.iconButton(c, "web-imp-close", iconX, a.t("common.close"), false).OnClick(func() {
+				gui.Row().Style(style.Width(style.Fill), style.Padding(0, 4, 6, 4), style.Gap(10), style.Align(style.Center)).Children(func() {
+					gui.Icon(iconGlobe).Style(style.Width(17), style.Height(17), style.TextColor(a.pal.ink))
+					gui.Text(a.t("webimport.title")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.SingleLine(true))
+					gui.Spacer()
+					a.iconButton("web-imp-close", iconX, a.t("common.close"), false).OnClick(func() {
 						if !a.webImportBusy {
 							a.webImportOpen = false
+							a.bumpModal()
 						}
 					})
 				})
 
-				gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
+				gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.chromeHairline()))
 
 				// Multi-Platform Web Sources (YouTube, oEmbed/JSON-LD, RSS/Atom, Direct Images).
-				gui.Column(c).FillWidth().Padding(6, 4, 2, 4).Gap(10).Children(func() {
-					gui.Text(c, a.t("webimport.hint")).
-						FontSize(12).
-						TextColor(a.pal.inkSecondary).
-						LineHeight(1.45)
+				gui.Column().Style(style.Width(style.Fill), style.Padding(6, 4, 2, 4), style.Gap(10)).Children(func() {
+					gui.Text(a.t("webimport.hint")).
+						Style(style.FontSize(12), style.TextColor(a.pal.inkSecondary), style.LineHeight(1.45))
 
 					// Supported source badges strip.
-					gui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(gui.Center).Children(func() {
-						a.pillBadge(c, "YouTube", a.pal.inkSecondary, a.pal.surfaceMuted)
-						a.pillBadge(c, "oEmbed / JSON-LD", a.pal.inkSecondary, a.pal.surfaceMuted)
-						a.pillBadge(c, "RSS / Atom / JSON Feed", a.pal.inkSecondary, a.pal.surfaceMuted)
-						a.pillBadge(c, a.t("webimport.badge"), a.pal.inkSecondary, a.pal.surfaceMuted)
+					gui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+						a.pillBadge("YouTube", a.pal.inkSecondary, a.pal.surfaceMuted)
+						a.pillBadge("oEmbed / JSON-LD", a.pal.inkSecondary, a.pal.surfaceMuted)
+						a.pillBadge("RSS / Atom / JSON Feed", a.pal.inkSecondary, a.pal.surfaceMuted)
+						a.pillBadge(a.t("webimport.badge"), a.pal.inkSecondary, a.pal.surfaceMuted)
 					})
 
-					gui.TextArea(c.Key("web-imp-url"), &a.webImportURL).
-						Placeholder(a.t("webimport.placeholder")).
-						FillWidth().
-						Height(108)
+					gui.TextArea(urlSig).
+						Placeholder(a.t("webimport.placeholder")).Key("web-imp-url").
+						Style(style.Width(style.Fill), style.Height(108))
 
 					// Live zero-network source detection summary as user pastes links.
-					urls := sources.ParseURLList(a.webImportURL)
-					if len(urls) > 0 {
+					gui.Dynamic(func() {
+						urls := sources.ParseURLList(urlSig.Get())
+						if len(urls) == 0 {
+							return
+						}
 						counts := map[string]int{}
 						for _, u := range urls {
 							counts[sources.DetectSourceKind(u)]++
 						}
-						gui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(gui.Center).Children(func() {
-							gui.Text(c, fmt.Sprintf(a.t("webimport.detected"), len(urls))).
-								FontSize(11.5).
-								Bold().
-								TextColor(a.pal.ink)
+						gui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+							gui.Textf(a.t("webimport.detected"), len(urls)).
+								Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(a.pal.ink))
 							if n := counts["youtube"]; n > 0 {
-								a.pillBadge(c, fmt.Sprintf("YouTube ×%d", n), gui.Hex("#FF5C33"), gui.RGBA(255, 92, 51, 0.14))
+								a.pillBadge(fmt.Sprintf("YouTube ×%d", n), style.Hex("#FF5C33"), style.RGBA(255, 92, 51, 0.14))
 							}
 							if n := counts["feed"]; n > 0 {
-								a.pillBadge(c, fmt.Sprintf("RSS/Feed ×%d", n), gui.Hex("#38BDF8"), gui.RGBA(56, 189, 248, 0.14))
+								a.pillBadge(fmt.Sprintf("RSS/Feed ×%d", n), style.Hex("#38BDF8"), style.RGBA(56, 189, 248, 0.14))
 							}
 							if n := counts["image"]; n > 0 {
-								a.pillBadge(c, fmt.Sprintf("Image ×%d", n), gui.Hex("#10B981"), gui.RGBA(16, 185, 129, 0.14))
+								a.pillBadge(fmt.Sprintf("Image ×%d", n), style.Hex("#10B981"), style.RGBA(16, 185, 129, 0.14))
 							}
 							if n := counts["web"]; n > 0 {
-								a.pillBadge(c, fmt.Sprintf("Media/Web ×%d", n), a.pal.inkSecondary, a.pal.surfaceMuted)
+								a.pillBadge(fmt.Sprintf("Media/Web ×%d", n), a.pal.inkSecondary, a.pal.surfaceMuted)
 							}
+						})
+					})
+				})
+
+				gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.chromeHairline()))
+
+				// Flat toggle options (matching Preferences style).
+				a.settingsSwitchRowTip("web-imp-autotag", iconTag, a.t("webimport.autoTag"), a.t("webimport.autoTagTip"), &a.webImportAutoTag, nil)
+				a.settingsSwitchRowTip("web-imp-autostack", iconLayers, a.t("webimport.autoStack"), a.t("webimport.autoStackTip"), &a.webImportAutoStack, nil)
+
+				gui.Dynamic(func() {
+					a.modalRev.Get()
+					if a.webImportBusy {
+						prog := a.webImportProgress
+						if prog == "" {
+							prog = a.t("webimport.fetching")
+						}
+						gui.Row().Style(style.Padding(2, 10), style.Gap(8), style.Align(style.Center)).Children(func() {
+							gui.Text(prog).Style(style.FontSize(12), style.TextColor(a.pal.inkSecondary), style.SingleLine(true))
 						})
 					}
 				})
 
-				gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
+				gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.chromeHairline()))
 
-				// Flat toggle options (matching Preferences style).
-				a.settingsSwitchRowTip(c, "web-imp-autotag", iconTag, a.t("webimport.autoTag"), a.t("webimport.autoTagTip"), &a.webImportAutoTag, nil)
-				a.settingsSwitchRowTip(c, "web-imp-autostack", iconLayers, a.t("webimport.autoStack"), a.t("webimport.autoStackTip"), &a.webImportAutoStack, nil)
-
-				if a.webImportBusy {
-					prog := a.webImportProgress
-					if prog == "" {
-						prog = a.t("webimport.fetching")
-					}
-					gui.Row(c).Padding(2, 10).Gap(8).AlignItems(gui.Center).Children(func() {
-						gui.Text(c, prog).FontSize(12).TextColor(a.pal.inkSecondary).SingleLine()
-					})
-				}
-
-				gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
-
-				gui.Row(c).FillWidth().Padding(6, 4, 0, 4).Gap(8).Justify(gui.End).Children(func() {
-					a.arcButton(c, "web-imp-cancel", a.t("common.cancel"), false).OnClick(func() {
+				gui.Row().Style(style.Width(style.Fill), style.Padding(6, 4, 0, 4), style.Gap(8), style.Justify(style.End)).Children(func() {
+					a.arcButton("web-imp-cancel", a.t("common.cancel"), false).OnClick(func() {
 						if !a.webImportBusy {
 							a.webImportOpen = false
+							a.bumpModal()
 						}
 					})
-					lbl := a.t("webimport.action")
-					if a.webImportBusy {
-						lbl = a.t("webimport.fetching")
-					}
-					a.arcButton(c, "web-imp-go", lbl, true).
-						Disabled(a.webImportBusy || len(sources.ParseURLList(a.webImportURL)) == 0).
-						OnClick(func() {
-							a.startWebImport()
-						})
+					gui.Dynamic(func() {
+						a.modalRev.Get()
+						uText := urlSig.Get()
+						lbl := a.t("webimport.action")
+						if a.webImportBusy {
+							lbl = a.t("webimport.fetching")
+						}
+						a.arcButton("web-imp-go", lbl, true).
+							Disabled(a.webImportBusy || len(sources.ParseURLList(uText)) == 0).
+							OnClick(func() {
+								a.startWebImport()
+							})
+					})
 				})
 			})
 		})
@@ -531,6 +562,7 @@ func (a *App) startWebImport() {
 	}
 	a.webImportBusy = true
 	a.webImportProgress = a.t("webimport.fetching")
+	a.bumpModal()
 	win := a.win
 	lib := a.lib
 	autoTag := a.webImportAutoTag
@@ -554,6 +586,7 @@ func (a *App) startWebImport() {
 				win.Update(func() {
 					if !a.isClosed() && total > 1 {
 						a.webImportProgress = fmt.Sprintf(a.t("webimport.progress"), done+1, total)
+						a.bumpModal()
 					}
 				})
 			},
@@ -562,11 +595,13 @@ func (a *App) startWebImport() {
 			a.webImportBusy = false
 			a.webImportProgress = ""
 			if err != nil && len(res.Assets) == 0 {
+				a.bumpModal()
 				a.notify(fmt.Sprintf(a.t("webimport.failed"), err.Error()))
 				return
 			}
 			a.webImportOpen = false
 			a.webImportURL = ""
+			a.bumpModal()
 			if a.thumbs != nil {
 				for i, ast := range res.Assets {
 					if i < 6 {
@@ -604,35 +639,35 @@ func (a *App) startWebImport() {
 
 // watchFoldersModal renders a dedicated, clean Watch Folders manager opened
 // directly from the "+ Import" menu right next to "Import Folder".
-func (a *App) watchFoldersModal(c *gui.Context) {
-	if !a.watchFoldersOpen {
-		return
-	}
-	a.styledDialog(c, "watch-folders-modal", &a.watchFoldersOpen, 520, 0, func(panel gui.Element) {
-		panel.Padding(18, 20).Children(func() {
-			gui.Column(c).FillWidth().Gap(8).Children(func() {
-				gui.Row(c).FillWidth().Padding(0, 4, 6, 4).Gap(8).AlignItems(gui.Center).Children(func() {
-					gui.Icon(c, iconRefresh).Size(16, 16).TextColor(a.pal.ink)
-					gui.Text(c, a.t("watch.section")).FontSize(15).Bold().SingleLine()
-					a.helpTip(c, a.t("watch.tip"))
-					gui.Spacer(c)
-					a.iconButton(c, "wf-modal-close", iconX, a.t("common.close"), false).OnClick(func() {
+func (a *App) watchFoldersModal() {
+	a.styledDialog("watch-folders-modal", &a.watchFoldersOpen, 520, 0, func(panel gui.Element) {
+		panel.Style(style.Padding(18, 20)).Children(func() {
+			gui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+				gui.Row().Style(style.Width(style.Fill), style.Padding(0, 4, 6, 4), style.Gap(8), style.Align(style.Center)).Children(func() {
+					gui.Icon(iconRefresh).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.ink))
+					gui.Text(a.t("watch.section")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.SingleLine(true))
+					a.helpTip(a.t("watch.tip"))
+					gui.Spacer()
+					a.iconButton("wf-modal-close", iconX, a.t("common.close"), false).OnClick(func() {
 						a.watchFoldersOpen = false
+						a.bumpModal()
 					})
 				})
 
-				gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
-				a.watchFoldersPanel(c, "modal-wf")
-				gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
+				gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.chromeHairline()))
+				a.watchFoldersPanel("modal-wf")
+				gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.chromeHairline()))
 
-				gui.Row(c).FillWidth().Padding(6, 4, 0, 4).Gap(8).AlignItems(gui.Center).Children(func() {
-					a.toolButton(c, "wf-open-imp-pref", iconSettings, a.t("settings.tab.import"), false).OnClick(func() {
+				gui.Row().Style(style.Width(style.Fill), style.Padding(6, 4, 0, 4), style.Gap(8), style.Align(style.Center)).Children(func() {
+					a.toolButton("wf-open-imp-pref", iconSettings, a.t("settings.tab.import"), false).OnClick(func() {
 						a.watchFoldersOpen = false
 						a.openSettings(settingsTabImport)
+						a.bumpModal()
 					})
-					gui.Spacer(c)
-					a.arcButton(c, "wf-modal-done", a.t("common.done"), true).OnClick(func() {
+					gui.Spacer()
+					a.arcButton("wf-modal-done", a.t("common.done"), true).OnClick(func() {
 						a.watchFoldersOpen = false
+						a.bumpModal()
 					})
 				})
 			})
@@ -642,70 +677,71 @@ func (a *App) watchFoldersModal(c *gui.Context) {
 
 // watchFoldersPanel renders the flat divider-separated Watch Folders manager
 // shared between the dedicated Watch Folders modal and Preferences -> Import.
-func (a *App) watchFoldersPanel(c *gui.Context, prefix string) {
-	gui.Column(c).FillWidth().Gap(4).Children(func() {
-		gui.Row(c).FillWidth().Padding(4, 10).Gap(8).AlignItems(gui.Center).Children(func() {
-			gui.TextInput(c.Key(prefix+"-tag"), &a.watchNewTag).
-				Placeholder(a.t("watch.tagPlaceholder")).
-				Grow(1)
-			a.arcButton(c, prefix+"-add", a.t("watch.add"), true).OnClick(func() {
+func (a *App) watchFoldersPanel(prefix string) {
+	gui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+		gui.Row().Style(style.Width(style.Fill), style.Padding(4, 10), style.Gap(8), style.Align(style.Center)).Children(func() {
+			gui.TextInput(a.wireString(&a.watchNewTag)).
+				Placeholder(a.t("watch.tagPlaceholder")).Key(prefix + "-tag").
+				Style(style.Grow(1))
+			a.arcButton(prefix+"-add", a.t("watch.add"), true).OnClick(func() {
 				a.addWatchFolder()
 			})
-			if len(a.watchFolders) > 0 {
-				a.toolButton(c, prefix+"-scan", iconRefresh, a.t("watch.scan"), false).
-					Disabled(a.watchScanning).
-					OnClick(func() { a.scanWatchFoldersNow() })
-			}
+			gui.Dynamic(func() {
+				a.modalRev.Get()
+				a.settingsRev.Get()
+				if len(a.watchFolders) > 0 {
+					a.toolButton(prefix+"-scan", iconRefresh, a.t("watch.scan"), false).
+						Disabled(a.watchScanning).
+						OnClick(func() { a.scanWatchFoldersNow() })
+				}
+			})
 		})
 
-		if len(a.watchFolders) == 0 {
-			gui.Text(c, a.t("watch.empty")).
-				FontSize(12).
-				TextColor(a.pal.inkMuted).
-				LineHeight(1.45).
-				Padding(6, 10)
-			return
-		}
+		gui.Dynamic(func() {
+			a.modalRev.Get()
+			a.settingsRev.Get()
+			if len(a.watchFolders) == 0 {
+				gui.Text(a.t("watch.empty")).
+					Style(style.FontSize(12), style.TextColor(a.pal.inkMuted), style.LineHeight(1.45), style.Padding(6, 10))
+				return
+			}
 
-		for i := range a.watchFolders {
-			idx := i
-			wf := a.watchFolders[idx]
-			if i > 0 {
-				gui.Box(c).FillWidth().Height(1).Margin(2, 10).Background(a.chromeHairline())
-			}
-			en := wf.Enabled
-			name := filepath.Base(wf.Path)
-			if name == "" || name == "." {
-				name = wf.Path
-			}
-			row := gui.Row(c.Key(fmt.Sprintf("%s-row-%d", prefix, idx))).
-				FillWidth().
-				Padding(7, 10).
-				Gap(10).
-				Radius(8).
-				AlignItems(gui.Center)
-			if row.Hovered() {
-				row.Background(a.settingsRowHoverBg())
-			}
-			row.Children(func() {
-				gui.Icon(c, iconFolder).Size(15, 15).TextColor(a.pal.inkSecondary)
-				gui.Column(c).Grow(1).Gap(2).Children(func() {
-					gui.Row(c).Gap(6).AlignItems(gui.Center).Children(func() {
-						gui.Text(c, name).FontSize(13).Bold().TextColor(a.pal.ink).SingleLine()
-						if wf.TagName != "" {
-							a.pillBadge(c, "#"+wf.TagName, a.pal.inkSecondary, a.pal.surfaceMuted)
-						}
+			for i := range a.watchFolders {
+				idx := i
+				wf := a.watchFolders[idx]
+				if i > 0 {
+					gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Margin(2, 10), style.Background(a.chromeHairline()))
+				}
+				en := wf.Enabled
+				name := filepath.Base(wf.Path)
+				if name == "" || name == "." {
+					name = wf.Path
+				}
+				row := gui.Row().Key(fmt.Sprintf("%s-row-%d", prefix, idx)).
+					Style(
+						style.Width(style.Fill), style.Padding(7, 10), style.Gap(10), style.Radius(8), style.Align(style.Center),
+						style.Hover(style.Background(a.settingsRowHoverBg())),
+					)
+				row.Children(func() {
+					gui.Icon(iconFolder).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.inkSecondary))
+					gui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+						gui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							gui.Text(name).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(a.pal.ink), style.SingleLine(true))
+							if wf.TagName != "" {
+								a.pillBadge("#"+wf.TagName, a.pal.inkSecondary, a.pal.surfaceMuted)
+							}
+						})
+						gui.Text(wf.Path).Style(style.FontSize(11), style.TextColor(a.pal.inkMuted), style.SingleLine(true))
 					})
-					gui.Text(c, wf.Path).FontSize(11).TextColor(a.pal.inkMuted).SingleLine()
+					a.arcSwitch(fmt.Sprintf("%s-en-%d", prefix, idx), &en, func() {
+						a.toggleWatchFolder(idx, en)
+					})
+					a.iconButton(fmt.Sprintf("%s-del-%d", prefix, idx), iconTrash, a.t("watch.remove"), false).OnClick(func() {
+						a.removeWatchFolder(idx)
+					})
 				})
-				a.arcSwitch(c, fmt.Sprintf("%s-en-%d", prefix, idx), &en, func() {
-					a.toggleWatchFolder(idx, en)
-				})
-				a.iconButton(c, fmt.Sprintf("%s-del-%d", prefix, idx), iconTrash, a.t("watch.remove"), false).OnClick(func() {
-					a.removeWatchFolder(idx)
-				})
-			})
-		}
+			}
+		})
 	})
 }
 
@@ -827,6 +863,8 @@ func (a *App) addWatchFolder() {
 			a.watchNewTag = ""
 			a.syncConfigFromState()
 			a.syncWatcherRules()
+			a.bumpModal()
+			a.bumpSettings()
 			a.notify(fmt.Sprintf(a.t("watch.added"), filepath.Base(clean)))
 			a.scanWatchFoldersNow()
 		})
@@ -840,6 +878,8 @@ func (a *App) toggleWatchFolder(idx int, on bool) {
 	a.watchFolders[idx].Enabled = on
 	a.syncConfigFromState()
 	a.syncWatcherRules()
+	a.bumpModal()
+	a.bumpSettings()
 }
 
 func (a *App) removeWatchFolder(idx int) {
@@ -849,6 +889,8 @@ func (a *App) removeWatchFolder(idx int) {
 	a.watchFolders = append(a.watchFolders[:idx], a.watchFolders[idx+1:]...)
 	a.syncConfigFromState()
 	a.syncWatcherRules()
+	a.bumpModal()
+	a.bumpSettings()
 }
 
 func (a *App) scanWatchFoldersNow() {
@@ -856,6 +898,8 @@ func (a *App) scanWatchFoldersNow() {
 		return
 	}
 	a.watchScanning = true
+	a.bumpModal()
+	a.bumpSettings()
 	w := a.watch
 	win := a.win
 	go func() {
@@ -864,6 +908,8 @@ func (a *App) scanWatchFoldersNow() {
 		added, _ := w.ScanWatchRules(ctx)
 		finish := func() {
 			a.watchScanning = false
+			a.bumpModal()
+			a.bumpSettings()
 			if a.isClosed() {
 				return
 			}

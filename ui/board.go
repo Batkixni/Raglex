@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 
 	"raglex/internal/canvas"
@@ -52,27 +53,46 @@ type gesture struct {
 	pts        []float64 // live world-space x,y pairs while drawing pen/highlighter
 }
 
-func (a *App) boardView(c *gui.Context) {
+func (a *App) boardView() {
+	a.ensureSignals()
 	a.syncSelectionBuffers()
-	gui.Column(c).Fill().Background(a.paper).Children(func() {
-		a.boardToolbar(c)
-		gui.Row(c).Grow(1).AlignItems(gui.Stretch).Children(func() {
-			a.boardSurface(c)
-			if a.boardInspectorOpen {
-				a.boardInspector(c)
-			}
+	gui.Column().Style(
+		style.Width(style.Fill),
+		style.Height(style.Fill),
+		style.Background(func() style.Color {
+			a.themeRev.Get()
+			return a.paper
+		}),
+	).Children(func() {
+		gui.Dynamic(func() {
+			a.boardRev.Get()
+			a.themeRev.Get()
+			a.uiRev.Get()
+			a.boardToolbar()
 		})
-		if a.boardDrawerOpen {
-			a.boardTray(c)
-		}
+		gui.Row().Style(style.Grow(1), style.Align(style.Stretch)).Children(func() {
+			a.boardSurface()
+			gui.Show(func() bool {
+				a.boardRev.Get()
+				return a.boardInspectorOpen
+			}, func() {
+				a.boardInspector()
+			})
+		})
+		gui.Show(func() bool {
+			a.boardRev.Get()
+			return a.boardDrawerOpen
+		}, func() {
+			a.boardTray()
+		})
 	})
 }
 
-func (a *App) boardToolbar(c *gui.Context) {
+func (a *App) boardToolbar() {
 	if a.focusMode {
 		return
 	}
-	t := c.Theme()
+
 	zoomPct := 100
 	itemCount := 0
 	if a.session != nil {
@@ -81,18 +101,11 @@ func (a *App) boardToolbar(c *gui.Context) {
 		}
 		itemCount = len(a.session.Items)
 	}
-	gui.Row(c.Key("board-floating-bar")).
-		Height(48).
-		FillWidth().
-		Padding(0, 10, 0, 12).
-		Gap(8).
-		AlignItems(gui.Center).
-		Background(a.pal.surface).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(a.chromeHairline()).
+	gui.Row().Key("board-floating-bar").
+		Style(style.Height(48), style.Width(style.Fill), style.Padding(0, 10, 0, 12), style.Gap(8), style.Align(style.Center), style.Background(a.pal.surface), style.BorderColor(a.chromeHairline()), style.BorderWidth(0, 0, 1, 0)).
 		Children(func() {
-			if a.macTrafficLightSpacer(c) {
-				gui.Box(c).Width(1).Height(18).Background(a.pal.surfaceMuted)
+			if a.macTrafficLightSpacer() {
+				gui.Box().Style(style.Width(1), style.Height(18), style.Background(a.pal.surfaceMuted))
 			}
 
 			// Back & breadcrumb.
@@ -100,7 +113,7 @@ func (a *App) boardToolbar(c *gui.Context) {
 			if a.boardProject == "" {
 				leaveLbl = a.t("board.leaveToLib")
 			}
-			a.toolButton(c, "board-leave", iconArrowLeft, leaveLbl, false).OnClick(func() {
+			a.toolButton("board-leave", iconArrowLeft, leaveLbl, false).OnClick(func() {
 				a.flushBoard(true)
 				a.closeRefWindow()
 				if a.boardAlwaysOnTop {
@@ -114,146 +127,208 @@ func (a *App) boardToolbar(c *gui.Context) {
 					a.screen = screenProject
 				}
 				a.syncNavSelection()
+				a.bumpUI()
 			})
-			gui.Row(c).Gap(8).FillHeight().AlignItems(gui.Center).DragWindow().Children(func() {
-				gui.Text(c, "/").TextColor(a.pal.inkFaint)
-				gui.Text(c, a.boardName).Bold().FontSize(13).SingleLine().MaxWidth(160)
-				a.pillBadge(c, fmt.Sprintf(a.t("board.placementCount"), itemCount), t.TextMuted, a.pal.surfaceMuted)
+			gui.Row().Style(style.Gap(8), style.Height(style.Fill), style.Align(style.Center)).DragWindow().Children(func() {
+				gui.Text("/").Style(style.TextColor(a.pal.inkFaint))
+				gui.Text(a.boardName).Style(style.FontWeight(style.Bold), style.FontSize(13), style.SingleLine(true), style.MaxWidth(160))
+				a.pillBadge(fmt.Sprintf(a.t("board.placementCount"), itemCount), style.Palette.TextMuted, a.pal.surfaceMuted)
 			})
 			if a.boardProject == "" && len(a.projectList) > 0 {
-				gui.PopoverMenuButton(c.Key("board-move-proj"), a.t("board.moveToProject"), func(m *gui.Menu) {
+				gui.PopoverMenuButton(a.t("board.moveToProject"), func(m *gui.Menu) {
+					a.styleMenu(m)
 					for _, p := range a.projectList {
 						proj := p
-						if a.menuItem(m, iconFolder, proj.Name, "", false).Chosen() {
+						a.menuItem(m, iconFolder, proj.Name, "", false).OnClick(func() {
 							a.moveBoardToProject(a.boardID, proj.ID)
-						}
+							a.bumpUI()
+						})
 					}
-				}, a.popoverMenuBtnOpts())
+				}, a.popoverMenuBtnOpts()).Key("board-move-proj")
 			}
 
-			gui.Box(c).Grow(1).FillHeight().DragWindow()
+			gui.Box().Style(style.Grow(1), style.Height(style.Fill)).DragWindow()
 
-			gui.Row(c).Gap(2).AlignItems(gui.Center).Children(func() {
+			gui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
 				canUndo := a.session != nil && a.session.CanUndo()
 				canRedo := a.session != nil && a.session.CanRedo()
-				uBtn := a.iconButton(c, "board-undo", iconUndo, a.t("board.undo"), false).OnClick(func() { a.boardUndo() })
+				uBtn := a.iconButton("board-undo", iconUndo, a.t("board.undo"), false).OnClick(func() {
+					a.boardUndo()
+					a.bumpBoard()
+				})
 				if !canUndo {
-					uBtn.Opacity(0.35)
+					uBtn.Style(style.Opacity(0.35))
 				}
-				rBtn := a.iconButton(c, "board-redo", iconRedo, a.t("board.redo"), false).OnClick(func() { a.boardRedo() })
+				rBtn := a.iconButton("board-redo", iconRedo, a.t("board.redo"), false).OnClick(func() {
+					a.boardRedo()
+					a.bumpBoard()
+				})
 				if !canRedo {
-					rBtn.Opacity(0.35)
+					rBtn.Style(style.Opacity(0.35))
 				}
-				gui.Box(c).Width(1).Height(16).MarginX(4).Background(a.chromeHairline())
-				a.iconButton(c, "board-grp", iconGroup, a.t("board.group"), false).OnClick(func() { a.groupSelection() })
-				a.iconButton(c, "board-ungrp", iconUngroup, a.t("board.ungroup"), false).OnClick(func() { a.ungroupSelection() })
-				a.toolButton(c, "board-front", nil, a.t("board.front"), false).OnClick(func() { a.nudgeZ(true) })
-				a.toolButton(c, "board-back", nil, a.t("board.back"), false).OnClick(func() { a.nudgeZ(false) })
-				a.iconButton(c, "board-del", iconTrash, a.t("board.delete"), false).OnClick(func() { a.confirmDeleteSelection() })
+				gui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 4, 0, 4), style.Background(a.chromeHairline()))
+				a.iconButton("board-grp", iconGroup, a.t("board.group"), false).OnClick(func() {
+					a.groupSelection()
+					a.bumpBoard()
+				})
+				a.iconButton("board-ungrp", iconUngroup, a.t("board.ungroup"), false).OnClick(func() {
+					a.ungroupSelection()
+					a.bumpBoard()
+				})
+				a.toolButton("board-front", nil, a.t("board.front"), false).OnClick(func() {
+					a.nudgeZ(true)
+					a.bumpBoard()
+				})
+				a.toolButton("board-back", nil, a.t("board.back"), false).OnClick(func() {
+					a.nudgeZ(false)
+					a.bumpBoard()
+				})
+				a.iconButton("board-del", iconTrash, a.t("board.delete"), false).OnClick(func() {
+					a.confirmDeleteSelection()
+				})
 			})
 
-			gui.Box(c).Grow(1).FillHeight().DragWindow()
+			gui.Box().Style(style.Grow(1), style.Height(style.Fill)).DragWindow()
 
 			// Zoom controls.
-			gui.Row(c).Gap(2).AlignItems(gui.Center).Children(func() {
-				a.iconButton(c, "board-zout", iconZoomOut, "-", false).OnClick(func() {
+			gui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+				a.iconButton("board-zout", iconZoomOut, "-", false).OnClick(func() {
 					if a.session != nil {
 						a.session.ZoomAt(400, 300, 1/1.15)
+						a.bumpBoard()
 					}
 				})
-				a.toolButton(c, "board-zreset", nil, fmt.Sprintf("%d%%", zoomPct), false).
+				a.toolButton("board-zreset", nil, fmt.Sprintf("%d%%", zoomPct), false).
 					Tooltip(a.t("board.zoomReset")).
 					OnClick(func() {
 						if a.session != nil {
 							a.session.Zoom = 1
 							a.session.PanX = 0
 							a.session.PanY = 0
+							a.bumpBoard()
 						}
 					})
-				a.iconButton(c, "board-zin", iconZoomIn, "+", false).OnClick(func() {
+				a.iconButton("board-zin", iconZoomIn, "+", false).OnClick(func() {
 					if a.session != nil {
 						a.session.ZoomAt(400, 300, 1.15)
+						a.bumpBoard()
 					}
 				})
 			})
 
-			a.toolButton(c, "board-refwin-btn", iconPin, a.t("refwin.open"), a.refWin != nil).OnClick(func() {
+			a.toolButton("board-refwin-btn", iconPin, a.t("refwin.open"), a.refWin != nil).OnClick(func() {
 				if a.refWin != nil {
 					a.closeRefWindow()
 				} else {
 					a.openRefWindow()
 				}
+				a.bumpBoard()
 			})
-			a.iconButton(c, "board-pin-main", iconPin, a.t("refwin.pinWindow"), a.boardAlwaysOnTop).OnClick(func() {
+			a.iconButton("board-pin-main", iconPin, a.t("refwin.pinWindow"), a.boardAlwaysOnTop).OnClick(func() {
 				a.toggleMainAlwaysOnTop()
+				a.bumpBoard()
 			})
-			a.iconButton(c, "board-toggle-map", iconMap, a.t("board.minimap"), a.boardShowMinimap).OnClick(func() {
+			a.iconButton("board-toggle-map", iconMap, a.t("board.minimap"), a.boardShowMinimap).OnClick(func() {
 				a.boardShowMinimap = !a.boardShowMinimap
+				a.bumpBoard()
 			})
-			a.iconButton(c, "board-toggle-tray", iconPanelBottom, a.t("board.drawer"), a.boardDrawerOpen).OnClick(func() {
+			a.iconButton("board-toggle-tray", iconPanelBottom, a.t("board.drawer"), a.boardDrawerOpen).OnClick(func() {
 				a.boardDrawerOpen = !a.boardDrawerOpen
+				a.bumpBoard()
 			})
-			a.iconButton(c, "board-toggle-insp", iconPanelRight, a.t("board.inspector"), a.boardInspectorOpen).OnClick(func() {
+			a.iconButton("board-toggle-insp", iconPanelRight, a.t("board.inspector"), a.boardInspectorOpen).OnClick(func() {
 				a.boardInspectorOpen = !a.boardInspectorOpen
+				a.bumpBoard()
 			})
 
-			a.topRightChrome(c)
+			a.topRightChrome()
 		})
 }
 
-func (a *App) boardSurface(c *gui.Context) {
-	cur := gui.CursorDefault
-	switch a.tool {
-	case boardToolPan:
-		cur = gui.CursorGrab
-	case boardToolPen, boardToolHighlight, boardToolRect, boardToolArrow, boardToolFrame, boardToolEraser:
-		cur = gui.CursorCrosshair
-	}
-	stageWrap := gui.Box(c.Key("board-stage-wrap")).Grow(1).Clip().Background(a.paper)
+func (a *App) boardSurface() {
+	stageWrap := gui.Box().Key("board-stage-wrap").Style(
+		style.Grow(1),
+		style.Overflow(style.Clip),
+		style.Background(func() style.Color {
+			a.themeRev.Get()
+			return a.paper
+		}),
+	)
 	stageWrap.Children(func() {
-		board := gui.Box(c.Key("board")).Fill().Focusable().Cursor(cur).HandleInput(a.boardInput).Draw(a.paintBoard)
+		board := gui.Box().Key("board").
+			Style(
+				style.Width(style.Fill),
+				style.Height(style.Fill),
+				style.Cursor(func() style.CursorShape {
+					a.boardRev.Get()
+					switch a.tool {
+					case boardToolPan:
+						return style.CursorGrab
+					case boardToolPen, boardToolHighlight, boardToolRect, boardToolArrow, boardToolFrame, boardToolEraser:
+						return style.CursorCrosshair
+					default:
+						return style.CursorDefault
+					}
+				}),
+			).
+			Focusable().
+			Ref(&a.boardCanvasEl).
+			OnKey(a.boardKey).
+			OnKeyUp(a.boardKeyUp).
+			OnScroll(a.boardScroll).
+			OnPointer(a.boardPointer).
+			OnDrop(func(drag assetDrag, at gui.Point) {
+				if a.boardCanvasEl.Valid() {
+					if lx, ly, ok := a.boardCanvasEl.WindowToLocal(at.X, at.Y); ok {
+						a.dropAsset(drag.ID, float64(lx), float64(ly))
+						return
+					}
+				}
+				a.dropAsset(drag.ID, 420, 260)
+			}).
+			Draw(a.paintBoard)
 		if a.focusBoard {
-			board = board.Focus()
+			board.AutoFocus()
 			a.focusBoard = false
 		}
-		board.Children(func() {})
-		if drag, ok := gui.Drop[assetDrag](board); ok {
-			if x, y, over := board.PointerPosition(); over {
-				a.dropAsset(drag.ID, float64(x), float64(y))
+		gui.Watch(a.boardRev.Get, func(_, _ int) {
+			if a.focusBoard && a.boardCanvasEl.Valid() {
+				a.boardCanvasEl.Focus()
+				a.focusBoard = false
 			}
-		}
-		a.boardFloatingDock(c)
-		if a.boardShowMinimap {
-			a.boardMinimap(c, stageWrap)
-		}
+		})
+		board.Children(func() {})
+
+		gui.Dynamic(func() {
+			a.boardRev.Get()
+			a.themeRev.Get()
+			a.boardFloatingDock()
+		})
+		gui.Show(func() bool {
+			a.boardRev.Get()
+			return a.boardShowMinimap
+		}, func() {
+			a.boardMinimap(stageWrap)
+		})
 	})
 }
 
 // boardFloatingDock renders the studio floating bottom tool dock (Select, Hand,
 // Pen, Highlighter, Eraser, Text, Rectangle, Arrow, Section Frame, Stroke Width,
 // and Color Palette).
-func (a *App) boardFloatingDock(c *gui.Context) {
+func (a *App) boardFloatingDock() {
 	if a.boardStrokeColor == "" {
 		a.boardStrokeColor = "#FF5C33"
 	}
 	if a.boardStrokeWidth <= 0 {
 		a.boardStrokeWidth = 3.0
 	}
-	gui.Row(c.Key("board-dock-wrap")).
-		Absolute().
-		Bottom(14).
-		Left(0).
-		Right(0).
-		Justify(gui.Center).
+	gui.Row().Key("board-dock-wrap").
+		Style(style.Position(style.Absolute), style.Bottom(14), style.Left(0), style.Right(0), style.Justify(style.Center)).
+		PassThrough(true).
 		Children(func() {
-			gui.Row(c.Key("board-studio-dock")).
-				Padding(5, 8).
-				Gap(3).
-				Radius(radiusPanel).
-				Background(a.popoverSurface()).
-				Border(1, a.chromeHairline()).
-				Shadow(0, 12, 32, 0, a.pal.shadowFloating).
-				AlignItems(gui.Center).
+			gui.Row().Key("board-studio-dock").
+				Style(style.Padding(5, 8), style.Gap(3), style.Radius(radiusPanel), style.Background(a.popoverSurface()), style.BorderWidth(1), style.BorderColor(a.chromeHairline()), style.Shadow(style.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: a.pal.shadowFloating}), style.Align(style.Center)).
 				Children(func() {
 					tools := []struct {
 						id    int
@@ -274,35 +349,45 @@ func (a *App) boardFloatingDock(c *gui.Context) {
 					for _, t := range tools {
 						tl := t
 						active := a.tool == tl.id
-						btn := gui.ButtonBase(c.Key(fmt.Sprintf("bdock-tool-%d", tl.id))).
-							Size(32, 32).
-							Radius(radiusControl - 2).
-							Center().
-							Label(tl.label).
-							Tooltip(tl.tip).
-							OnClick(func() { a.tool = tl.id })
-						bg := gui.Transparent
+						bg := style.Transparent
 						fg := a.pal.inkSecondary
+						hoverBg := a.pal.surfaceMuted
+						hoverFg := a.pal.ink
 						if active {
 							bg = a.pal.controlOn
 							fg = a.pal.controlGlyph
-						} else if btn.Hovered() {
-							bg = a.pal.surfaceMuted
-							fg = a.pal.ink
+							hoverBg = bg
+							hoverFg = fg
 						}
-						btn.Background(btn.AnimateColor("bg", bg, animFast)).
-							TextColor(btn.AnimateColor("fg", fg, animFast)).
+						gui.ButtonBase().Key(fmt.Sprintf("bdock-tool-%d", tl.id)).
+							Style(
+								style.Width(32),
+								style.Height(32),
+								style.Radius(radiusControl-2),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+								style.Background(bg),
+								style.TextColor(fg),
+								style.Hover(style.Background(hoverBg), style.TextColor(hoverFg)),
+								gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+							).
+							Label(tl.label).
+							Tooltip(tl.tip).
+							OnClick(func() {
+								a.tool = tl.id
+								a.bumpBoard()
+							}).
 							Children(func() {
-								gui.Icon(c, tl.icon).Size(15, 15)
+								gui.Icon(tl.icon).Style(style.Width(15), style.Height(15))
 							})
 					}
 
-					gui.Box(c).Size(1, 20).MarginX(4).Background(a.chromeHairline())
+					gui.Box().Style(style.Width(1), style.Height(20), style.Margin(0, 4, 0, 4), style.Background(a.chromeHairline()))
 
 					// Stroke width cycle pill (2 / 4 / 8 px).
 					wLbl := fmt.Sprintf("%.0fpx", a.boardStrokeWidth)
-					a.toolButton(c, "bdock-width", nil, wLbl, false).
-						Padding(4, 7).
+					a.toolButton("bdock-width", nil, wLbl, false).
+						Style(style.Padding(4, 7)).
 						Tooltip(a.t("board.strokeWidth")).
 						OnClick(func() {
 							switch {
@@ -313,10 +398,11 @@ func (a *App) boardFloatingDock(c *gui.Context) {
 							default:
 								a.boardStrokeWidth = 2.5
 							}
+							a.bumpBoard()
 						})
 
 					// Studio annotation color swatches.
-					gui.Row(c).Gap(4).Padding(0, 4).AlignItems(gui.Center).Children(func() {
+					gui.Row().Style(style.Gap(4), style.Padding(0, 4), style.Align(style.Center)).Children(func() {
 						for _, hex := range boardStudioColors {
 							hc := hex
 							col, ok := parseHexColor(hc)
@@ -325,13 +411,22 @@ func (a *App) boardFloatingDock(c *gui.Context) {
 							}
 							sel := a.boardStrokeColor == hc
 							sz := float32(16)
+							bw := float32(1)
+							bc := a.chromeHairline()
 							if sel {
 								sz = 19
+								bw = 2
+								bc = a.pal.controlOn
 							}
-							sw := gui.ButtonBase(c.Key("bdock-col-"+hc)).
-								Size(sz, sz).
-								Radius(radiusPill).
-								Background(col).
+							gui.ButtonBase().Key("bdock-col-"+hc).
+								Style(
+									style.Width(sz),
+									style.Height(sz),
+									style.Radius(radiusPill),
+									style.Background(col),
+									style.BorderWidth(bw),
+									style.BorderColor(bc),
+								).
 								Tooltip(hc).
 								OnClick(func() {
 									a.boardStrokeColor = hc
@@ -352,12 +447,8 @@ func (a *App) boardFloatingDock(c *gui.Context) {
 											a.flushBoard(true)
 										}
 									}
+									a.bumpBoard()
 								})
-							if sel {
-								sw.Border(2, a.pal.controlOn)
-							} else {
-								sw.Border(1, a.chromeHairline())
-							}
 						}
 					})
 				})
@@ -366,14 +457,16 @@ func (a *App) boardFloatingDock(c *gui.Context) {
 
 // boardMinimap renders an interactive floating bottom-right overview map of all
 // board items, section frames, and the live camera viewport rectangle.
-func (a *App) boardMinimap(c *gui.Context, boardEl gui.Element) {
+func (a *App) boardMinimap(boardEl gui.Element) {
 	if a.session == nil {
 		return
 	}
 	const mw, mh float32 = 164, 108
-	viewR := boardEl.LayoutBounds()
 
-	computeMapTransform := func() (minX, minY, scale float64) {
+	computeMapTransform := func(viewR gui.Rect) (minX, minY, scale float64) {
+		if a.session == nil {
+			return -400, -300, 0.15
+		}
 		minX, minY = math.Inf(1), math.Inf(1)
 		maxX, maxY := math.Inf(-1), math.Inf(-1)
 		for id := range a.session.Items {
@@ -421,10 +514,14 @@ func (a *App) boardMinimap(c *gui.Context, boardEl gui.Element) {
 	}
 
 	panFromMini := func(mx, my float32) {
+		if a.session == nil || !boardEl.Valid() {
+			return
+		}
+		viewR := boardEl.Bounds()
 		if viewR.W <= 0 || viewR.H <= 0 {
 			return
 		}
-		minX, minY, sc := computeMapTransform()
+		minX, minY, sc := computeMapTransform(viewR)
 		if sc <= 0 {
 			return
 		}
@@ -436,49 +533,64 @@ func (a *App) boardMinimap(c *gui.Context, boardEl gui.Element) {
 		}
 		a.session.PanX = float64(viewR.W)/2 - wx*z
 		a.session.PanY = float64(viewR.H)/2 - wy*z
+		a.repaintBoard()
 	}
 
-	miniBg := gui.RGBA(20, 20, 24, 0.92)
-	if !a.dark {
-		miniBg = gui.RGBA(255, 255, 255, 0.92)
-	}
-	mini := gui.Box(c.Key("board-minimap")).
-		Absolute().
-		Right(14).
-		Bottom(14).
-		Size(mw, mh).
-		Radius(radiusControl).
-		Clip().
-		Background(miniBg).
-		Border(1, a.chromeHairline()).
-		Shadow(0, 10, 24, 0, a.pal.shadowFloating).
-		Cursor(gui.CursorPointer).
-		HandleInput(func(ev gui.InputEvent) bool {
+	mini := gui.Box().Key("board-minimap").
+		Ref(&a.boardMiniEl).
+		Style(
+			style.Position(style.Absolute),
+			style.Right(14),
+			style.Bottom(14),
+			style.Width(mw),
+			style.Height(mh),
+			style.Radius(radiusControl),
+			style.Overflow(style.Clip),
+			style.Background(func() style.Color {
+				a.themeRev.Get()
+				if a.dark {
+					return style.RGBA(20, 20, 24, 0.92)
+				}
+				return style.RGBA(255, 255, 255, 0.92)
+			}),
+			style.BorderWidth(1),
+			style.BorderColor(func() style.Color {
+				a.themeRev.Get()
+				return a.chromeHairline()
+			}),
+			style.Shadow(func() style.BoxShadow {
+				a.themeRev.Get()
+				return style.BoxShadow{X: 0, Y: 10, Blur: 24, Spread: 0, Color: a.pal.shadowFloating}
+			}),
+			style.Cursor(style.CursorPointer),
+		).
+		OnPointer(func(ev gui.PointerEvent) {
 			switch ev.Kind {
-			case gui.InputPointerDown:
+			case gui.PointerPress:
 				if ev.Button != 0 {
-					return false
+					return
 				}
 				a.boardMiniDrag = true
 				panFromMini(ev.X, ev.Y)
-				return true
-			case gui.InputPointerMove:
+			case gui.PointerMove:
 				if !a.boardMiniDrag {
-					return false
+					return
 				}
 				panFromMini(ev.X, ev.Y)
-				return true
-			case gui.InputPointerUp:
-				if a.boardMiniDrag {
-					a.boardMiniDrag = false
-					return true
-				}
+			case gui.PointerRelease, gui.PointerCancel:
+				a.boardMiniDrag = false
 			}
-			return false
 		})
 
 	mini.Draw(func(p *gui.Painter, r gui.Rect) {
-		minX, minY, sc := computeMapTransform()
+		if a.session == nil {
+			return
+		}
+		var viewR gui.Rect
+		if boardEl.Valid() {
+			viewR = boardEl.Bounds()
+		}
+		minX, minY, sc := computeMapTransform(viewR)
 		if sc <= 0 {
 			return
 		}
@@ -495,19 +607,19 @@ func (a *App) boardMinimap(c *gui.Context, boardEl gui.Element) {
 			ir := gui.Rect{X: x0, Y: y0, W: max(2, x1-x0), H: max(2, y1-y0)}
 			switch it.Kind {
 			case model.KindFrame:
-				col := gui.Hex("#FF5C33")
+				col := style.Hex("#FF5C33")
 				if c2, ok := parseHexColor(it.Color); ok {
 					col = c2
 				}
-				p.Stroke(ir, col, 2, 1)
+				p.Border(ir, col, 1, 2)
 			case model.KindStroke, model.KindHighlight, model.KindRect, model.KindArrow:
-				col := gui.Hex("#FF5C33")
+				col := style.Hex("#FF5C33")
 				if c2, ok := parseHexColor(it.Color); ok {
 					col = c2
 				}
-				p.Fill(ir, gui.RGBA(col.R, col.G, col.B, 0.75), 1)
+				p.Fill(ir, style.RGBA(col.R, col.G, col.B, 0.75), 1)
 			default:
-				p.Fill(ir, gui.RGBA(250, 250, 250, 0.42), 1)
+				p.Fill(ir, style.RGBA(250, 250, 250, 0.42), 1)
 			}
 		}
 		if viewR.W > 0 && viewR.H > 0 {
@@ -515,71 +627,91 @@ func (a *App) boardMinimap(c *gui.Context, boardEl gui.Element) {
 			vx0, vy0 := toMini(vb.MinX, vb.MinY)
 			vx1, vy1 := toMini(vb.MaxX, vb.MaxY)
 			vr := gui.Rect{X: vx0, Y: vy0, W: max(8, vx1-vx0), H: max(6, vy1-vy0)}
-			p.Fill(vr, gui.RGBA(255, 255, 255, 0.08), 2)
-			p.Stroke(vr, gui.Hex("#FFFFFF"), 2, 1.2)
+			p.Fill(vr, style.RGBA(255, 255, 255, 0.08), 2)
+			p.Border(vr, style.Hex("#FFFFFF"), 1.2, 2)
 		}
 	})
 }
 
-func (a *App) boardTray(c *gui.Context) {
-	t := c.Theme()
-	standalone := a.boardProject == ""
-	list := a.projectAssets
-	if standalone || a.tray == 1 {
-		list = a.allAssets
-	}
-	trays := []string{a.t("board.trayProject"), a.t("board.trayLibrary")}
-	gui.Column(c.Key("board-tray-panel")).
-		Height(130).
-		FillWidth().
-		Clip().
-		Background(a.pal.surface).
-		BorderWidth(1, 0, 0, 0).
-		BorderColor(a.chromeHairline()).
-		Transition(gui.ElementTransition{
-			Animation: &springSmooth,
-			Enter:     &gui.Motion{Y: 20, Opacity: 0, Collapse: true},
-			Exit:      &gui.Motion{Y: 20, Opacity: 0, Collapse: true},
-		}).
+func (a *App) boardTray() {
+	gui.Column().Key("board-tray-panel").
+		Style(
+			style.Height(130),
+			style.Width(style.Fill),
+			style.Overflow(style.Clip),
+			style.Background(func() style.Color { a.themeRev.Get(); return a.pal.surface }),
+			style.BorderColor(func() style.Color { a.themeRev.Get(); return a.chromeHairline() }),
+			style.BorderWidth(1, 0, 0, 0),
+			style.Enter(style.Y(20), style.Opacity(0)),
+			style.Exit(style.Y(20), style.Opacity(0)),
+			gui.Animate(&gui.Transition{Animation: springSmooth, Pose: true, Opacity: true}),
+		).
 		Children(func() {
-				gui.Row(c).Padding(8, 14, 4, 14).Gap(10).AlignItems(gui.Center).Children(func() {
+			gui.Dynamic(func() {
+				a.boardRev.Get()
+				a.libRev.Get()
+				a.themeRev.Get()
+				standalone := a.boardProject == ""
+				list := a.projectAssets
+				if standalone || a.tray == 1 {
+					list = a.allAssets
+				}
+				trays := []string{a.t("board.trayProject"), a.t("board.trayLibrary")}
+				gui.Row().Style(style.Padding(8, 14, 4, 14), style.Gap(10), style.Align(style.Center)).Children(func() {
 					if standalone {
-						gui.Text(c, a.t("board.trayLibrary")).FontSize(12).Bold().TextColor(a.pal.ink)
+						gui.Text(a.t("board.trayLibrary")).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(a.pal.ink))
 					} else {
-						a.arcPillTabs(c, "board-tray-tabs", a.tray, trays, func(idx int) {
+						a.arcPillTabs("board-tray-tabs", a.tray, trays, func(idx int) {
 							if a.tray != idx {
 								a.tray = idx
-								a.boardTrayScroll.X = 0
+								if a.boardTrayScroll != nil {
+									a.boardTrayScroll.ScrollTo(0, 0)
+								}
+								a.bumpBoard()
 							}
 						})
 					}
-					gui.Text(c, a.t("board.clickToPlace")).FontSize(11).TextColor(a.pal.inkMuted)
-					gui.Spacer(c)
-					gui.Text(c, fmt.Sprintf(a.t("common.itemsCount"), len(list))).FontSize(11).TextColor(t.TextMuted)
+					gui.Text(a.t("board.clickToPlace")).Style(style.FontSize(11), style.TextColor(a.pal.inkMuted))
+					gui.Spacer()
+					gui.Textf(a.t("common.itemsCount"), len(list)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				})
-				scroll := gui.ScrollHorizontal(c.Key("board-tray-scroll")).Grow(1).FillWidth()
-				scroll.TrackScroll(&a.boardTrayScroll)
+			})
+			scroll := gui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.Width(style.Fill)).Key("board-tray-scroll")
+			scroll.TrackScroll(a.boardTrayScroll)
 
-				const (
-					trayCardW   float32 = 98
-					trayCardH   float32 = 78
-					trayCardGap float32 = 10
-					trayStep    float32 = trayCardW + trayCardGap
-				)
-				viewW := scroll.LayoutBounds().W
-				if viewW < 200 {
-					viewW = 1100
-				}
-				scrollX := a.boardTrayScroll.X
-				if scrollX < 0 {
-					scrollX = 0
-				}
+			const (
+				trayCardW   float32 = 98
+				trayCardH   float32 = 78
+				trayCardGap float32 = 10
+				trayStep    float32 = trayCardW + trayCardGap
+			)
 
-				scroll.Children(func() {
-					gui.Row(c).Padding(4, 14, 10, 14).Gap(trayCardGap).AlignItems(gui.Center).Children(func() {
+			scrollSize := scroll.Size()
+			scroll.Children(func() {
+				gui.Dynamic(func() {
+					a.boardRev.Get()
+					a.libRev.Get()
+					a.themeRev.Get()
+					standalone := a.boardProject == ""
+					list := a.projectAssets
+					if standalone || a.tray == 1 {
+						list = a.allAssets
+					}
+					viewW := scrollSize.Get().Width
+					if viewW < 200 {
+						viewW = 1100
+					}
+					scrollX := float32(0)
+					if a.boardTrayScroll != nil {
+						scrollX = a.boardTrayScroll.X()
+					}
+					if scrollX < 0 {
+						scrollX = 0
+					}
+					gui.Row().Style(style.Padding(4, 14, 10, 14), style.Gap(trayCardGap), style.Align(style.Center)).Children(func() {
 						n := len(list)
 						if n == 0 {
-							gui.Text(c, a.t("board.empty")).FontSize(12).TextColor(t.TextMuted)
+							gui.Text(a.t("board.empty")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 							return
 						}
 						minX := scrollX - 2*trayStep
@@ -605,103 +737,137 @@ func (a *App) boardTray(c *gui.Context) {
 						if first > 0 {
 							leftPad := float32(first)*trayStep - trayCardGap
 							if leftPad > 0 {
-								gui.Box(c.Key("tray-lpad")).Width(leftPad).Height(trayCardH)
+								gui.Box().Key("tray-lpad").Style(style.Width(leftPad), style.Height(trayCardH))
 							}
 						}
 						for i := first; i <= last; i++ {
 							item := list[i]
 							name := a.assetName(item)
-							card := gui.ButtonBase(c.Key("tray-" + item.ID)).
-								Column().
-								Width(trayCardW).
-								Height(trayCardH).
-								Padding(6).
-								Gap(4).
-								Radius(radiusControl).
+							dragging := gui.NewSignal(false)
+							gui.ButtonBase().Key("tray-"+item.ID).
+								Style(
+									style.Direction(style.Vertical),
+									style.Width(trayCardW),
+									style.Height(trayCardH),
+									style.Padding(6),
+									style.Gap(4),
+									style.Radius(radiusControl),
+									style.Background(a.pal.surface),
+									style.Hover(style.Background(a.pal.surfaceMuted)),
+									style.Pressed(style.Background(a.pal.surfaceMuted), style.Scale(0.95)),
+									style.Opacity(func() float32 {
+										if dragging.Get() {
+											return 0.28
+										}
+										return 1
+									}),
+									style.Scale(func() float32 {
+										if dragging.Get() {
+											return 0.54
+										}
+										return 1
+									}),
+									gui.Animate(&gui.Transition{Animation: springResponsive, Pose: true, Opacity: true, Colors: true}),
+								).
 								Drag(assetDrag{ID: item.ID}).
+								OnDragging(dragging.Set).
 								Label(name).
 								Tooltip(name).
 								OnClick(func() {
 									a.dropAsset(item.ID, 420, 260)
+								}).
+								Children(func() {
+									gui.Box().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip)).Children(func() {
+										if bm := a.requestCardBitmap(item); bm != nil {
+											gui.Image(bm).Fit(gui.Contain).Style(style.Grow(1), style.Radius(6))
+										} else {
+											gui.Text(a.assetExt(item)).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(a.pal.inkMuted))
+										}
+									})
+									gui.Text(name).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Width(style.Fill))
 								})
-							bg := a.pal.surface
-							scale := float32(1)
-							if card.Dragging() {
-								scale = 0.54
-								card.Opacity(0.28)
-							} else if card.Pressed() {
-								scale = 0.95
-								bg = a.pal.surfaceMuted
-							} else if card.Hovered() {
-								bg = a.pal.surfaceMuted
-							}
-							card.Background(card.AnimateColor("bg", bg, animFast)).
-								AnimatePose(gui.Pose{Scale: scale}, springResponsive)
-							card.Children(func() {
-								gui.Box(c).Grow(1).FillWidth().Center().Clip().Children(func() {
-									if bm := a.requestCardBitmap(item); bm != nil {
-										gui.Image(c, bm).Fit(gui.Contain).Grow(1).Radius(6)
-									} else {
-										gui.Text(c, a.assetExt(item)).FontSize(10).Bold().TextColor(a.pal.inkMuted)
-									}
-								})
-								gui.Text(c, name).FontSize(10).TextColor(t.TextMuted).SingleLine().FillWidth()
-							})
 						}
 						if last < n-1 {
 							rem := n - 1 - last
 							rightPad := float32(rem)*trayStep - trayCardGap
 							if rightPad > 0 {
-								gui.Box(c.Key("tray-rpad")).Width(rightPad).Height(trayCardH)
+								gui.Box().Key("tray-rpad").Style(style.Width(rightPad), style.Height(trayCardH))
 							}
 						}
 					})
 				})
 			})
+		})
 }
 
-func (a *App) boardInspector(c *gui.Context) {
-	t := c.Theme()
-	gui.Column(c.Key("board-insp-panel")).
-		Width(272).
-		FillHeight().
-		Clip().
-		Background(a.pal.surface).
-		BorderWidth(0, 0, 0, 1).
-		BorderColor(a.chromeHairline()).
-		Transition(gui.ElementTransition{
-			Animation: &springSmooth,
-			Enter:     &gui.Motion{X: 20, Opacity: 0},
-		}).
+func (a *App) boardInspector() {
+	selKey := gui.NewMemo(func() string {
+		a.boardRev.Get()
+		a.themeRev.Get()
+		if a.session == nil {
+			return "none"
+		}
+		ids := a.session.SelectedIDs()
+		if len(ids) == 0 {
+			return "empty"
+		}
+		if len(ids) != 1 {
+			return fmt.Sprintf("multi:%d", len(ids))
+		}
+		it := a.session.Items[ids[0]]
+		return fmt.Sprintf("one:%s:%s:%t", ids[0], it.Kind, a.dark)
+	})
+	gui.Column().Key("board-insp-panel").
+		Style(
+			style.Width(272),
+			style.Height(style.Fill),
+			style.Overflow(style.Clip),
+			style.Background(func() style.Color { a.themeRev.Get(); return a.pal.surface }),
+			style.BorderColor(func() style.Color { a.themeRev.Get(); return a.chromeHairline() }),
+			style.BorderWidth(0, 0, 0, 1),
+			style.Enter(style.X(20), style.Opacity(0)),
+			gui.Animate(&gui.Transition{Animation: springSmooth, Pose: true, Opacity: true}),
+		).
 		Children(func() {
-				gui.Scroll(c).Fill().Children(func() {
-					gui.Column(c).Padding(16).Gap(14).Children(func() {
+			smoothScrollView(nil).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+				gui.Dynamic(func() {
+					_ = selKey.Get()
+					a.syncSelectionBuffers()
+					gui.Column().Style(style.Padding(16), style.Gap(14)).Children(func() {
 						if a.session == nil {
 							return
 						}
 						ids := a.session.SelectedIDs()
 						if len(ids) == 0 {
-							gui.Column(c).Padding(24, 8).Center().Gap(10).Children(func() {
-								gui.Box(c).Size(44, 44).Radius(radiusControl).Background(a.pal.surface).Center().Children(func() {
-									gui.Icon(c, iconBoard).Size(20, 20).TextColor(a.pal.inkMuted)
+							gui.Column().Style(style.Padding(24, 8), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+								gui.Box().Style(style.Width(44), style.Height(44), style.Radius(radiusControl), style.Background(a.pal.surface), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+									gui.Icon(iconBoard).Style(style.Width(20), style.Height(20), style.TextColor(a.pal.inkMuted))
 								})
-								gui.Text(c, a.t("board.empty")).FontSize(12).TextColor(t.TextMuted).TextAlign(gui.Center).LineHeight(1.55)
+								gui.Text(a.t("board.empty")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.TextAlign(style.Center), style.LineHeight(1.55))
 							})
 							return
 						}
 						if len(ids) != 1 {
-							gui.Text(c, a.t("inspector.multi")).FontSize(13).Bold()
-							gui.Row(c).Gap(6).Children(func() {
-								gui.Button(c.Key("binsp-grp"), a.t("board.group")).Grow(1).Radius(radiusControl).OnClick(func() { a.groupSelection() })
-								gui.Button(c.Key("binsp-del"), a.t("board.delete")).Grow(1).Radius(radiusControl).TextColor(t.Danger).OnClick(func() { a.confirmDeleteSelection() })
+							gui.Text(a.t("inspector.multi")).Style(style.FontSize(13), style.FontWeight(style.Bold))
+							gui.Row().Style(style.Gap(6)).Children(func() {
+								gui.Button(a.t("board.group")).Key("binsp-grp").Style(style.Grow(1), style.Radius(radiusControl)).OnClick(func() {
+									a.groupSelection()
+									a.bumpBoard()
+								})
+								gui.Button(a.t("board.delete")).Key("binsp-del").Style(style.Grow(1), style.Radius(radiusControl), style.TextColor(style.Palette.Danger)).OnClick(func() {
+									a.confirmDeleteSelection()
+								})
 							})
 							return
 						}
 						item := a.session.Items[ids[0]]
+						itemID := item.ID
 
-						gui.Column(c).Gap(6).Children(func() {
-							a.sectionLabel(c, a.t("board.notes"))
-							gui.TextInput(c.Key("notes"), &a.notesBuf).FillWidth().OnChange(func() {
+						gui.Column().Style(style.Gap(6)).Children(func() {
+							a.sectionLabel(a.t("board.notes"))
+							notesSig := a.wireString(&a.notesBuf)
+							gui.TextInput(notesSig).Key("notes").Style(style.Width(style.Fill)).OnChange(func() {
+								a.notesBuf = notesSig.Peek()
 								if a.session == nil || a.boundID == "" {
 									return
 								}
@@ -711,136 +877,174 @@ func (a *App) boardInspector(c *gui.Context) {
 						})
 
 						if item.Kind == model.KindText || item.Kind == model.KindFrame {
-							gui.Column(c).Gap(6).Children(func() {
+							gui.Column().Style(style.Gap(6)).Children(func() {
 								lbl := a.t("board.body")
 								if item.Kind == model.KindFrame {
 									lbl = a.t("board.toolFrame")
 								}
-								a.sectionLabel(c, lbl)
-								var field gui.Element
+								a.sectionLabel(lbl)
+								editSig := a.wireString(&a.editText)
+								var bodyEl gui.Element
 								if item.Kind == model.KindText {
-									field = gui.TextArea(c.Key("body"), &a.editText).
-										FillWidth().
-										Height(96).
+									bodyEl = gui.TextArea(editSig).Key("body").
+										Style(style.Width(style.Fill), style.Height(96)).
 										OnChange(func() {
-											a.commitEditText(c)
+											a.editText = editSig.Peek()
+											a.commitEditText()
+											a.repaintBoard()
 										})
 								} else {
-									field = gui.TextInput(c.Key("body"), &a.editText).FillWidth().OnChange(func() {
-										a.commitEditText(c)
+									bodyEl = gui.TextInput(editSig).Key("body").Style(style.Width(style.Fill)).OnChange(func() {
+										a.editText = editSig.Peek()
+										a.commitEditText()
+										a.repaintBoard()
 									})
 								}
 								if a.focusBody {
-									field.Focus()
+									bodyEl.AutoFocus()
 									a.focusBody = false
 								}
+								gui.Watch(a.boardRev.Get, func(_, _ int) {
+									if a.focusBody && bodyEl.Valid() {
+										bodyEl.Focus()
+										a.focusBody = false
+									}
+								})
 							})
 						}
 						if item.Kind == model.KindText {
-							gui.Column(c).Gap(6).Children(func() {
-								a.sectionLabel(c, fmt.Sprintf("%s (%.0fpx)", a.t("board.fontSize"), a.fontSizeBuf))
-								gui.Slider(c.Key("board-fsize"), &a.fontSizeBuf, 10, 72).FillWidth().OnChange(func() {
+							gui.Column().Style(style.Gap(6)).Children(func() {
+								fontSizeSig := a.wireFloat64(&a.fontSizeBuf)
+								gui.Dynamic(func() {
+									fs := fontSizeSig.Get()
+									a.sectionLabel(fmt.Sprintf("%s (%.0fpx)", a.t("board.fontSize"), fs))
+								})
+								gui.Slider(fontSizeSig, 10, 72).Key("board-fsize").Style(style.Width(style.Fill)).OnChange(func() {
+									a.fontSizeBuf = fontSizeSig.Peek()
 									if a.session == nil || a.boundID == "" {
 										return
 									}
 									cur := a.session.Items[a.boundID]
 									cur.FontSize = a.fontSizeBuf
-									a.fitBoardTextHeight(c, &cur)
+									a.fitBoardTextHeight(&cur)
 									a.session.Items[a.boundID] = cur
 									a.markBoard()
+									a.repaintBoard()
 								})
 							})
 						}
-						if item.Kind == model.KindText || item.Kind == model.KindRect || item.Kind == model.KindArrow || item.Kind == model.KindFrame || item.Kind == model.KindStroke || item.Kind == model.KindHighlight {
-							gui.Column(c).Gap(8).Padding(12).Radius(radiusControl).Background(a.pal.surfaceRaised).Border(1, a.chromeHairline()).Children(func() {
-								a.sectionLabel(c, a.t("board.strokeColor"))
-								gui.Row(c).Gap(5).Wrap().AlignItems(gui.Center).Children(func() {
-									for _, hex := range boardStudioColors {
-										hc := hex
-										col, ok := parseHexColor(hc)
-										if !ok {
-											continue
+
+						// Reactive properties (color, stroke width, dashed, transform readout).
+						gui.Dynamic(func() {
+							a.boardRev.Get()
+							a.themeRev.Get()
+							if a.session == nil {
+								return
+							}
+							curItem, ok := a.session.Items[itemID]
+							if !ok {
+								return
+							}
+							if curItem.Kind == model.KindText || curItem.Kind == model.KindRect || curItem.Kind == model.KindArrow || curItem.Kind == model.KindFrame || curItem.Kind == model.KindStroke || curItem.Kind == model.KindHighlight {
+								gui.Column().Style(style.Gap(8), style.Padding(12), style.Radius(radiusControl), style.Background(a.pal.surfaceRaised), style.BorderWidth(1), style.BorderColor(a.chromeHairline())).Children(func() {
+									a.sectionLabel(a.t("board.strokeColor"))
+									gui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
+										for _, hex := range boardStudioColors {
+											hc := hex
+											col, ok := parseHexColor(hc)
+											if !ok {
+												continue
+											}
+											sel := curItem.Color == hc
+											bw := float32(1)
+											bc := a.chromeHairline()
+											if sel {
+												bw = 2
+												bc = a.pal.controlOn
+											}
+											gui.ButtonBase().Key("binsp-col-"+hc).
+												Style(
+													style.Width(18),
+													style.Height(18),
+													style.Radius(radiusPill),
+													style.Background(col),
+													style.BorderWidth(bw),
+													style.BorderColor(bc),
+												).
+												Tooltip(hc).
+												OnClick(func() {
+													a.session.RecordUndo()
+													cur := a.session.Items[itemID]
+													cur.Color = hc
+													a.session.Items[itemID] = cur
+													a.boardStrokeColor = hc
+													a.markBoard()
+													a.flushBoard(true)
+													a.bumpBoard()
+												})
 										}
-										sel := item.Color == hc
-										sw := gui.ButtonBase(c.Key("binsp-col-"+hc)).
-											Size(18, 18).
-											Radius(radiusPill).
-											Background(col).
-											Tooltip(hc).
-											OnClick(func() {
+									})
+									if curItem.Kind != model.KindText {
+										a.sectionLabel(a.t("board.strokeWidth"))
+										gui.Row().Style(style.Gap(4)).Children(func() {
+											for _, wOpt := range []struct {
+												lbl string
+												val float64
+											}{{"2px", 2}, {"4px", 4}, {"8px", 8}} {
+												wo := wOpt
+												active := math.Abs(curItem.StrokeWidth-wo.val) < 1.1
+												a.toolButton("binsp-sw-"+wo.lbl, nil, wo.lbl, active).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(4, 6)).OnClick(func() {
+													a.session.RecordUndo()
+													cur := a.session.Items[itemID]
+													cur.StrokeWidth = wo.val
+													a.session.Items[itemID] = cur
+													a.boardStrokeWidth = wo.val
+													a.markBoard()
+													a.flushBoard(true)
+													a.bumpBoard()
+												})
+											}
+										})
+									}
+									if curItem.Kind == model.KindRect || curItem.Kind == model.KindArrow || curItem.Kind == model.KindFrame {
+										gui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+											gui.Text(a.t("board.dashed")).Style(style.FontSize(12), style.TextColor(a.pal.ink), style.Grow(1))
+											dashed := curItem.Dashed
+											a.arcSwitch("binsp-dashed-"+itemID, &dashed, func() {
 												a.session.RecordUndo()
-												cur := a.session.Items[item.ID]
-												cur.Color = hc
-												a.session.Items[item.ID] = cur
-												a.boardStrokeColor = hc
+												cur := a.session.Items[itemID]
+												cur.Dashed = dashed
+												a.session.Items[itemID] = cur
 												a.markBoard()
 												a.flushBoard(true)
+												a.bumpBoard()
 											})
-										if sel {
-											sw.Border(2, a.pal.controlOn)
-										} else {
-											sw.Border(1, a.chromeHairline())
-										}
+										})
 									}
 								})
-								if item.Kind != model.KindText {
-									a.sectionLabel(c, a.t("board.strokeWidth"))
-									gui.Row(c).Gap(4).Children(func() {
-										for _, wOpt := range []struct {
-											lbl string
-											val float64
-										}{{"2px", 2}, {"4px", 4}, {"8px", 8}} {
-											wo := wOpt
-											active := math.Abs(item.StrokeWidth-wo.val) < 1.1
-											a.toolButton(c, "binsp-sw-"+wo.lbl, nil, wo.lbl, active).Grow(1).Center().Padding(4, 6).OnClick(func() {
-												a.session.RecordUndo()
-												cur := a.session.Items[item.ID]
-												cur.StrokeWidth = wo.val
-												a.session.Items[item.ID] = cur
-												a.boardStrokeWidth = wo.val
-												a.markBoard()
-												a.flushBoard(true)
-											})
-										}
-									})
-								}
-								if item.Kind == model.KindRect || item.Kind == model.KindArrow || item.Kind == model.KindFrame {
-									gui.Row(c).FillWidth().AlignItems(gui.Center).Children(func() {
-										gui.Text(c, a.t("board.dashed")).FontSize(12).TextColor(a.pal.ink).Grow(1)
-										dashed := item.Dashed
-										a.arcSwitch(c, "binsp-dashed-"+item.ID, &dashed, func() {
-											a.session.RecordUndo()
-											cur := a.session.Items[item.ID]
-											cur.Dashed = dashed
-											a.session.Items[item.ID] = cur
-											a.markBoard()
-											a.flushBoard(true)
-										})
-									})
-								}
-							})
-						}
-
-						gui.Column(c).Gap(6).Padding(12).Radius(radiusControl).Background(a.pal.surface).Children(func() {
-							a.sectionLabel(c, a.t("board.transform"))
-							a.metaRow(c, "X / Y", fmt.Sprintf("%.0f, %.0f", item.X, item.Y))
-							scale := item.Scale
-							if scale == 0 {
-								scale = 1
 							}
-							a.metaRow(c, "Scale", fmt.Sprintf("%.0f%%", scale*100))
-							a.metaRow(c, "Rotation", fmt.Sprintf("%.1f°", item.Rotation))
-							a.metaRow(c, "Layer", fmt.Sprintf("Z %d", item.ZIndex))
+
+							gui.Column().Style(style.Gap(6), style.Padding(12), style.Radius(radiusControl), style.Background(a.pal.surface)).Children(func() {
+								a.sectionLabel(a.t("board.transform"))
+								a.metaRow("X / Y", fmt.Sprintf("%.0f, %.0f", curItem.X, curItem.Y))
+								scale := curItem.Scale
+								if scale == 0 {
+									scale = 1
+								}
+								a.metaRow("Scale", fmt.Sprintf("%.0f%%", scale*100))
+								a.metaRow("Rotation", fmt.Sprintf("%.1f°", curItem.Rotation))
+								a.metaRow("Layer", fmt.Sprintf("Z %d", curItem.ZIndex))
+							})
 						})
 
-						gui.Button(c.Key("binsp-remove"), a.t("board.delete")).
-							FillWidth().
-							Radius(radiusControl).
-							TextColor(t.Danger).
+						gui.Button(a.t("board.delete")).Key("binsp-remove").
+							Style(style.Width(style.Fill), style.Radius(radiusControl), style.TextColor(style.Palette.
+								Danger)).
 							OnClick(func() { a.confirmDeleteSelection() })
 					})
 				})
 			})
+		})
 }
 
 func (a *App) syncSelectionBuffers() {
@@ -865,9 +1069,10 @@ func (a *App) syncSelectionBuffers() {
 	} else {
 		a.fontSizeBuf = 18
 	}
+	a.syncFieldsToSignals()
 }
 
-func (a *App) commitEditText(c *gui.Context) {
+func (a *App) commitEditText() {
 	if a.session == nil || a.boundID == "" {
 		return
 	}
@@ -877,7 +1082,7 @@ func (a *App) commitEditText(c *gui.Context) {
 	}
 	a.session.SetText(a.boundID, a.editText)
 	if cur, exists := a.session.Items[a.boundID]; exists && cur.Kind == model.KindText {
-		a.fitBoardTextHeight(c, &cur)
+		a.fitBoardTextHeight(&cur)
 		a.session.Items[a.boundID] = cur
 	}
 	a.markBoard()
@@ -885,8 +1090,8 @@ func (a *App) commitEditText(c *gui.Context) {
 
 // fitBoardTextHeight grows a text box's height automatically when wrapped or
 // multiline text exceeds its current vertical bounds.
-func (a *App) fitBoardTextHeight(c *gui.Context, cur *model.Placement) {
-	if c == nil || cur == nil || cur.Kind != model.KindText || cur.Text == "" {
+func (a *App) fitBoardTextHeight(cur *model.Placement) {
+	if cur == nil || cur.Kind != model.KindText || cur.Text == "" {
 		return
 	}
 	fs := cur.FontSize
@@ -897,8 +1102,8 @@ func (a *App) fitBoardTextHeight(c *gui.Context, cur *model.Placement) {
 	if maxW < 24 {
 		maxW = 24
 	}
-	_, h := c.MeasureText(maxW, gui.Span{Text: cur.Text, Size: float32(fs)})
-	needH := float64(h) + 14
+	l := gui.ShapeText(cur.Text, style.FontSize(float32(fs)), maxW)
+	needH := float64(l.Height) + 14
 	if needH > cur.Height {
 		cur.Height = needH
 	}
@@ -906,7 +1111,7 @@ func (a *App) fitBoardTextHeight(c *gui.Context, cur *model.Placement) {
 
 // paintWrappedBoardText draws multiline, auto-wrapping text cleanly clipped
 // inside a board text item's bounding rect.
-func paintWrappedBoardText(p *gui.Painter, rect gui.Rect, pad float32, text string, fontSize float32, col gui.Color) {
+func paintWrappedBoardText(p *gui.Painter, rect gui.Rect, pad float32, text string, fontSize float32, col style.Color) {
 	if text == "" || rect.W <= 2 || rect.H <= 2 {
 		return
 	}
@@ -924,11 +1129,7 @@ func paintWrappedBoardText(p *gui.Painter, rect gui.Rect, pad float32, text stri
 		maxW = 4
 	}
 	p.Clip(rect, 0, func() {
-		p.RichText(rect.X+pad, rect.Y+pad, maxW, gui.Span{
-			Text:  text,
-			Size:  fontSize,
-			Color: col,
-		})
+		paintWrappedText(p, rect.X+pad, rect.Y+pad, maxW, text, fontSize, col)
 	})
 }
 
@@ -1100,46 +1301,63 @@ func (a *App) dropAsset(id string, x, y float64) {
 	a.markBoard()
 	a.flushBoard(true)
 	a.reload()
+	a.bumpBoard()
 }
 
-func (a *App) boardInput(ev gui.InputEvent) bool {
+func (a *App) boardKeyUp(ev gui.KeyEvent) bool {
+	if a.session == nil {
+		return false
+	}
+	if ev.Key == gui.KeySpace {
+		a.spaceDown = false
+		return true
+	}
+	return false
+}
+
+func (a *App) boardScroll(ev gui.ScrollEvent) bool {
 	s := a.session
 	if s == nil {
 		return false
 	}
+	factor := 1.0
+	if ev.Precise {
+		factor = math.Exp(float64(-ev.DY) * 0.01)
+	} else if ev.DY < 0 {
+		factor = 1.1
+	} else if ev.DY > 0 {
+		factor = 1 / 1.1
+	}
+	s.ZoomAt(float64(ev.X), float64(ev.Y), factor)
+	a.bumpBoard()
+	return true
+}
+
+func (a *App) boardPointer(ev gui.PointerEvent) {
+	if a.session == nil {
+		return
+	}
 	switch ev.Kind {
-	case gui.InputKeyUp:
-		if ev.Key == gui.KeySpace {
-			a.spaceDown = false
-			return true
+	case gui.PointerPress:
+		if a.pointerDown(ev) {
+			a.bumpBoard()
 		}
-		return false
-	case gui.InputKeyDown:
-		return a.boardKey(ev)
-	case gui.InputScroll:
-		factor := 1.0
-		if ev.Precise {
-			factor = math.Exp(float64(-ev.DY) * 0.01)
-		} else if ev.DY < 0 {
-			factor = 1.1
-		} else if ev.DY > 0 {
-			factor = 1 / 1.1
+	case gui.PointerMove:
+		if a.pointerMove(ev) {
+			a.repaintBoard()
 		}
-		s.ZoomAt(float64(ev.X), float64(ev.Y), factor)
-		return true
-	case gui.InputPointerDown:
-		return a.pointerDown(ev)
-	case gui.InputPointerMove:
-		return a.pointerMove(ev)
-	case gui.InputPointerUp:
-		return a.pointerUp(ev)
-	default:
-		return false
+	case gui.PointerRelease, gui.PointerCancel:
+		if a.pointerUp(ev) {
+			a.bumpBoard()
+		}
 	}
 }
 
-func (a *App) boardKey(ev gui.InputEvent) bool {
+func (a *App) boardKey(ev gui.KeyEvent) bool {
 	s := a.session
+	if s == nil {
+		return false
+	}
 	if ev.Key == gui.KeySpace {
 		a.spaceDown = true
 		return true
@@ -1157,56 +1375,67 @@ func (a *App) boardKey(ev gui.InputEvent) bool {
 			} else {
 				a.boardUndo()
 			}
+			a.bumpBoard()
 			return true
 		}
 	case gui.KeyY:
 		if ctrl {
 			a.boardRedo()
+			a.bumpBoard()
 			return true
 		}
 	case gui.KeyV:
 		if !ctrl {
 			a.tool = boardToolSelect
+			a.bumpBoard()
 			return true
 		}
 	case gui.KeyH:
 		if !ctrl {
 			a.tool = boardToolPan
+			a.bumpBoard()
 			return true
 		}
 	case gui.KeyT:
 		if !ctrl {
 			a.tool = boardToolText
+			a.bumpBoard()
 			return true
 		}
 	case gui.KeyP:
 		if !ctrl {
 			a.tool = boardToolPen
+			a.bumpBoard()
 			return true
 		}
 	case gui.KeyM:
 		if !ctrl {
 			a.tool = boardToolHighlight
+			a.bumpBoard()
 			return true
 		}
 	case gui.KeyE:
 		if !ctrl {
 			a.tool = boardToolEraser
+			a.bumpBoard()
 			return true
 		}
 	case gui.KeyR:
 		if !ctrl {
 			a.tool = boardToolRect
+			a.bumpBoard()
 			return true
 		}
 	case gui.KeyA:
 		if !ctrl {
 			a.tool = boardToolArrow
+			a.bumpBoard()
 			return true
 		}
 	case gui.KeyF:
 		if !ctrl {
 			a.tool = boardToolFrame
+			a.bumpBoard()
 			return true
 		}
 	case gui.KeyG:
@@ -1218,26 +1447,31 @@ func (a *App) boardKey(ev gui.InputEvent) bool {
 		} else {
 			a.groupSelection()
 		}
+		a.bumpBoard()
 		return true
 	case gui.KeyDelete, gui.KeyBackspace:
 		a.deleteBoardSelectionInstant()
+		a.bumpBoard()
 		return true
 	case gui.KeyBracketRight:
 		a.nudgeZ(true)
+		a.bumpBoard()
 		return true
 	case gui.KeyBracketLeft:
 		a.nudgeZ(false)
+		a.bumpBoard()
 		return true
 	case gui.KeyEscape:
 		s.Select("", false)
 		a.boundID = ""
 		a.gesture = gesture{}
+		a.bumpBoard()
 		return true
 	}
 	return false
 }
 
-func (a *App) pointerDown(ev gui.InputEvent) bool {
+func (a *App) pointerDown(ev gui.PointerEvent) bool {
 	s := a.session
 	wx, wy := s.ScreenToWorld(float64(ev.X), float64(ev.Y))
 	if ev.Button == 2 || a.spaceDown || (a.tool == 1 && ev.Button == 0) {
@@ -1364,7 +1598,7 @@ func snapAngle15(x0, y0, x1, y1 float64) (float64, float64) {
 	return x0 + d*math.Cos(ang), y0 + d*math.Sin(ang)
 }
 
-func (a *App) pointerMove(ev gui.InputEvent) bool {
+func (a *App) pointerMove(ev gui.PointerEvent) bool {
 	s := a.session
 	g := a.gesture
 	if g.kind == "" {
@@ -1450,7 +1684,7 @@ func (a *App) pointerMove(ev gui.InputEvent) bool {
 	return true
 }
 
-func (a *App) pointerUp(ev gui.InputEvent) bool {
+func (a *App) pointerUp(ev gui.PointerEvent) bool {
 	s := a.session
 	g := a.gesture
 	switch g.kind {
@@ -1709,17 +1943,17 @@ func (a *App) paintBoardClipped(p *gui.Painter, r gui.Rect) {
 			W: float32(math.Abs(x1 - x0)),
 			H: float32(math.Abs(y1 - y0)),
 		}
-		p.Fill(rect, gui.RGBA(a.accent.R, a.accent.G, a.accent.B, 0.18), 0)
-		p.Stroke(rect, a.accent, 0, 1)
+		p.Fill(rect, style.RGBA(a.accent.R, a.accent.G, a.accent.B, 0.18), 0)
+		p.Border(rect, a.accent, 1, 0)
 	case "draw-pen", "draw-hl":
 		if len(a.gesture.pts) >= 4 {
-			col := gui.Hex("#FF5C33")
+			col := style.Hex("#FF5C33")
 			if c2, ok := parseHexColor(a.boardStrokeColor); ok {
 				col = c2
 			}
 			sw := float32(max(1.5, a.boardStrokeWidth*zoom))
 			if a.gesture.kind == "draw-hl" {
-				col = gui.RGBA(col.R, col.G, col.B, 0.34)
+				col = style.RGBA(col.R, col.G, col.B, 0.34)
 				sw = float32(max(10.0, a.boardStrokeWidth*4.5*zoom))
 			}
 			var path gui.Path
@@ -1733,7 +1967,7 @@ func (a *App) paintBoardClipped(p *gui.Painter, r gui.Rect) {
 			p.StrokePath(&path, sw, col)
 		}
 	case "draw-rect", "draw-frame":
-		col := gui.Hex("#FF5C33")
+		col := style.Hex("#FF5C33")
 		if c2, ok := parseHexColor(a.boardStrokeColor); ok {
 			col = c2
 		}
@@ -1746,14 +1980,14 @@ func (a *App) paintBoardClipped(p *gui.Painter, r gui.Rect) {
 			H: float32(math.Abs(y1 - y0)),
 		}
 		if a.gesture.kind == "draw-frame" {
-			p.Fill(rect, gui.RGBA(col.R, col.G, col.B, 0.04), 8)
-			p.Stroke(rect, gui.RGBA(col.R, col.G, col.B, 0.78), 8, 1.5)
+			p.Fill(rect, style.RGBA(col.R, col.G, col.B, 0.04), 8)
+			p.Border(rect, style.RGBA(col.R, col.G, col.B, 0.78), 1.5, 8)
 		} else {
-			p.Fill(rect, gui.RGBA(col.R, col.G, col.B, 0.08), 8)
-			p.Stroke(rect, col, 8, float32(max(1.5, a.boardStrokeWidth*zoom)))
+			p.Fill(rect, style.RGBA(col.R, col.G, col.B, 0.08), 8)
+			p.Border(rect, col, float32(max(1.5, a.boardStrokeWidth*zoom)), 8)
 		}
 	case "draw-arrow":
-		col := gui.Hex("#FF5C33")
+		col := style.Hex("#FF5C33")
 		if c2, ok := parseHexColor(a.boardStrokeColor); ok {
 			col = c2
 		}
@@ -1766,7 +2000,7 @@ func (a *App) paintBoardClipped(p *gui.Painter, r gui.Rect) {
 // paintArrowVec draws a true 360-degree vector arrow using gui.Path (never
 // Painter.Line, which is axis-aligned only!) with an open
 // rounded chevron arrowhead and optional dashed shaft.
-func paintArrowVec(p *gui.Painter, x0, y0, x1, y1, width float32, col gui.Color, dashed bool) {
+func paintArrowVec(p *gui.Painter, x0, y0, x1, y1, width float32, col style.Color, dashed bool) {
 	dx := float64(x1 - x0)
 	dy := float64(y1 - y0)
 	dist := math.Hypot(dx, dy)
@@ -1802,7 +2036,7 @@ func paintArrowVec(p *gui.Painter, x0, y0, x1, y1, width float32, col gui.Color,
 }
 
 func paintPlacementAnnotation(p *gui.Painter, item model.Placement, rect gui.Rect, cx, cy float32, scale, zoom float64) {
-	col := gui.Hex("#FF5C33")
+	col := style.Hex("#FF5C33")
 	if c2, ok := parseHexColor(item.Color); ok {
 		col = c2
 	}
@@ -1813,24 +2047,24 @@ func paintPlacementAnnotation(p *gui.Painter, item model.Placement, rect gui.Rec
 	pxW := float32(max(1.5, sw*scale*zoom))
 	switch item.Kind {
 	case model.KindFrame:
-		p.Fill(rect, gui.RGBA(col.R, col.G, col.B, 0.035), 8)
+		p.Fill(rect, style.RGBA(col.R, col.G, col.B, 0.035), 8)
 		if item.Dashed {
-			p.StrokeDashed(rect, gui.RGBA(col.R, col.G, col.B, 0.72), 8, 1.5)
+			p.StrokeDashed(rect, style.RGBA(col.R, col.G, col.B, 0.72), 8, 1.5)
 		} else {
-			p.Stroke(rect, gui.RGBA(col.R, col.G, col.B, 0.72), 8, 1.5)
+			p.Border(rect, style.RGBA(col.R, col.G, col.B, 0.72), 1.5, 8)
 		}
 		title := item.Text
 		if title == "" {
 			title = "Section"
 		}
 		fs := float32(max(11.0, 12.5*zoom))
-		p.Text(rect.X+6, rect.Y-fs-6, title, fs, gui.RGBA(col.R, col.G, col.B, 0.92))
+		paintText(p, rect.X+6, rect.Y-fs-6, title, fs, style.RGBA(col.R, col.G, col.B, 0.92))
 	case model.KindRect:
-		p.Fill(rect, gui.RGBA(col.R, col.G, col.B, 0.08), 8)
+		p.Fill(rect, style.RGBA(col.R, col.G, col.B, 0.08), 8)
 		if item.Dashed {
 			p.StrokeDashed(rect, col, 8, pxW)
 		} else {
-			p.Stroke(rect, col, 8, pxW)
+			p.Border(rect, col, pxW, 8)
 		}
 	case model.KindArrow:
 		if len(item.Points) >= 4 {
@@ -1848,7 +2082,7 @@ func paintPlacementAnnotation(p *gui.Painter, item model.Placement, rect gui.Rec
 				if op <= 0 {
 					op = 0.34
 				}
-				c = gui.RGBA(col.R, col.G, col.B, float32(op))
+				c = style.RGBA(col.R, col.G, col.B, float32(op))
 			}
 			var path gui.Path
 			path.Cap(gui.RoundCap).Join(gui.RoundJoin)
@@ -1887,7 +2121,7 @@ func (a *App) paintItem(p *gui.Painter, origin gui.Rect, id string) {
 	if dh < 1 {
 		dh = 1
 	}
-	p.Transform(gui.Rotation(float32(w.Rot)), cx, cy, func() {
+	p.Transform(gui.Rotation(float32(w.Rot)).Around(cx, cy), func() {
 		rect := gui.Rect{X: cx - dw/2, Y: cy - dh/2, W: dw, H: dh}
 		switch item.Kind {
 		case model.KindText:
@@ -1903,17 +2137,17 @@ func (a *App) paintItem(p *gui.Painter, origin gui.Rect, id string) {
 		case model.KindFrame, model.KindRect, model.KindArrow, model.KindStroke, model.KindHighlight:
 			paintPlacementAnnotation(p, item, rect, cx, cy, scale, zoom)
 		case model.KindGroup:
-			p.Stroke(rect, a.accent, 4, 1)
+			p.Border(rect, a.accent, 1, 4)
 		default:
 			if bm := a.requestCardBitmap(a.assetByID[item.AssetID]); bm != nil {
 				p.Image(bm, rect, gui.Contain)
 			} else {
-				p.Fill(rect, gui.RGBA(a.ink.R, a.ink.G, a.ink.B, 0.08), 4)
+				p.Fill(rect, style.RGBA(a.ink.R, a.ink.G, a.ink.B, 0.08), 4)
 				label := a.t("library.missing")
 				if asset, ok := a.assetByID[item.AssetID]; ok && !asset.Missing {
 					label = a.assetName(asset)
 				}
-				p.Text(rect.X+6, rect.Y+6, label, 13, a.ink)
+				paintText(p, rect.X+6, rect.Y+6, label, 13, a.ink)
 			}
 		}
 		if !s.Selected[id] {
@@ -1927,17 +2161,17 @@ func (a *App) paintItem(p *gui.Painter, origin gui.Rect, id string) {
 					hy := cy + float32(pt[1]*scale*zoom)
 					hr := gui.Rect{X: hx - 5.5, Y: hy - 5.5, W: 11, H: 11}
 					p.Fill(hr, a.pal.surface, 5.5)
-					p.Stroke(hr, a.accent, 5.5, 2)
+					p.Border(hr, a.accent, 2, 5.5)
 				}
 			}
 			return
 		}
 		// Delicate selection outline (crisp 1.5px, never loud solid white cover).
-		selColor := gui.Hex("#38BDF8")
+		selColor := style.Hex("#38BDF8")
 		if item.Kind == model.KindImage || item.Kind == model.KindGroup {
 			selColor = a.accent
 		}
-		p.Stroke(rect, selColor, 4, 1.5)
+		p.Border(rect, selColor, 1.5, 4)
 		if len(s.Selected) != 1 {
 			return
 		}
@@ -1950,7 +2184,7 @@ func (a *App) paintItem(p *gui.Painter, origin gui.Rect, id string) {
 		}
 		for _, h := range corners {
 			p.Fill(h, a.pal.surface, 2)
-			p.Stroke(h, selColor, 2, 1.5)
+			p.Border(h, selColor, 1.5, 2)
 		}
 		// Frames stay cleanly axis-aligned (no rotation handle colliding with "Section" label!).
 		if item.Kind != model.KindFrame {
@@ -1958,15 +2192,15 @@ func (a *App) paintItem(p *gui.Painter, origin gui.Rect, id string) {
 			p.Fill(top, selColor, 0)
 			rotKnob := gui.Rect{X: cx - handle/2, Y: rect.Y - 22 - handle/2, W: handle, H: handle}
 			p.Fill(rotKnob, a.pal.surface, handle/2)
-			p.Stroke(rotKnob, selColor, handle/2, 1.5)
+			p.Border(rotKnob, selColor, 1.5, handle/2)
 		}
 		if item.Kind == model.KindText {
 			lh := gui.Rect{X: rect.X - handle/2, Y: cy - handle/2, W: handle, H: handle}
 			rh := gui.Rect{X: rect.X + rect.W - handle/2, Y: cy - handle/2, W: handle, H: handle}
 			p.Fill(lh, a.pal.surface, 2)
-			p.Stroke(lh, selColor, 2, 1.5)
+			p.Border(lh, selColor, 1.5, 2)
 			p.Fill(rh, a.pal.surface, 2)
-			p.Stroke(rh, selColor, 2, 1.5)
+			p.Border(rh, selColor, 1.5, 2)
 		}
 	})
 }

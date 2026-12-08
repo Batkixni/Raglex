@@ -5,12 +5,11 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
-
-	"raglex/internal/model"
 )
 
-func (a *App) shell(c *gui.Context) {
+func (a *App) shell() {
 	if a.sidebarWidth < 204 {
 		a.sidebarWidth = 240
 	} else if a.sidebarWidth > 340 {
@@ -21,228 +20,244 @@ func (a *App) shell(c *gui.Context) {
 	}
 	shellBg := a.pal.canvas
 	if a.glassActive {
-		shellBg = gui.Transparent
+		shellBg = s.Transparent
 	}
-	root := gui.Box(c.Key("shell-root")).Fill().Background(shellBg)
+	root := gui.Box().Key("shell-root").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(shellBg))
 
-	targetSidebarT := float32(0)
-	if a.sidebarOpen {
-		targetSidebarT = 1
-	}
-	sidebarT := root.AnimateTo("sidebar-open", targetSidebarT, springSidebar)
-	if sidebarT < 0 {
-		sidebarT = 0
-	} else if sidebarT > 1 {
-		sidebarT = 1
-	}
-	animSidebarW := a.sidebarWidth * sidebarT
+	sidebarWSig := gui.NewSignal(a.sidebarWidth)
+	sidebarResizingSig := gui.NewSignal(false)
 
 	root.Children(func() {
-		if a.screen == screenBoard {
-			a.boardView(c)
-			return
-		}
-
-		renderMain := func() {
-			mainBg := a.pal.canvas
-			if a.glassActive {
-				mainBg = gui.Transparent
+		gui.DynamicOn(func() bool {
+			a.uiRev.Get()
+			return a.screen == screenBoard
+		}, func(isBoard bool) {
+			if isBoard {
+				a.boardView()
+				return
 			}
-			gui.Column(c).Fill().Background(mainBg).Children(func() {
-				if a.previewOpen {
-					a.inlinePreviewView(c)
-					return
-				}
-				switch a.screen {
-				case screenProject:
-					a.projectView(c)
-				default:
-					a.workspaceBar(c)
-					a.libraryView(c)
-				}
-			})
-		}
 
-		gui.Row(c.Key("shell-layout")).Fill().Children(func() {
-			if animSidebarW > 0.5 {
-				gui.Box(c.Key("sidebar-anim-clip")).
-					Width(animSidebarW).
-					FillHeight().
-					Clip().
-					Children(func() {
-						slide := gui.Box(c.Key("sidebar-slide-wrap")).
-							Absolute().
-							Left(animSidebarW - a.sidebarWidth).
-							Top(0).
-							Bottom(0).
-							Width(a.sidebarWidth)
-						if sidebarT < 0.995 {
-							slide.Opacity(0.35 + 0.65*sidebarT)
+			renderMain := func() {
+				mainBg := a.pal.canvas
+				if a.glassActive {
+					mainBg = s.Transparent
+				}
+				type mainKey struct {
+					preview bool
+					screen  screen
+				}
+				gui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(mainBg)).Children(func() {
+					gui.DynamicOn(func() mainKey {
+						a.uiRev.Get()
+						return mainKey{preview: a.previewOpen, screen: a.screen}
+					}, func(k mainKey) {
+						if k.preview {
+							a.inlinePreviewView()
+							return
 						}
-						slide.Children(func() {
-							a.sidebar(c)
-						})
+						switch k.screen {
+						case screenProject:
+							a.projectView()
+						default:
+							gui.Show(func() bool {
+								a.uiRev.Get()
+								return !a.focusMode
+							}, func() {
+								a.workspaceBar()
+							})
+							a.libraryView()
+						}
+					})
+				})
+			}
+
+			sidebarOpen := func() bool {
+				a.uiRev.Get()
+				return a.sidebarOpen
+			}
+			gui.Row().Key("shell-layout").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				gui.Box().Key("sidebar-anim-clip").
+					Style(
+						s.Width(func() s.Length {
+							if sidebarOpen() {
+								return s.Px(sidebarWSig.Get())
+							}
+							return s.Px(0)
+						}),
+						s.Opacity(func() float32 {
+							if sidebarOpen() {
+								return 1
+							}
+							return 0
+						}),
+						s.Height(s.Fill),
+						s.Overflow(s.Clip),
+						gui.Animate(&gui.Transition{Animation: springSidebar, Width: true, Opacity: true}),
+					).
+					Children(func() {
+						a.sidebar(sidebarWSig)
 					})
 
 				// Fixed 1px flush hairline divider (never shifts layout width on hover/drag).
-				if a.sidebarOpen && (sidebarT >= 0.99 || a.sidebarResizing) {
-					seamCol := a.chromeHairline()
-					if a.sidebarResizing {
-						seamCol = a.pal.controlOn
-					}
-					gui.Box(c.Key("sidebar-resize-seam")).
-						Width(1).
-						FillHeight().
-						Background(seamCol)
-				}
-			}
+				gui.Box().Key("sidebar-resize-seam").
+					Style(
+						s.Width(func() s.Length {
+							if sidebarOpen() {
+								return s.Px(1)
+							}
+							return s.Px(0)
+						}),
+						s.Height(s.Fill),
+						s.Background(func() s.Color {
+							if sidebarResizingSig.Get() {
+								return a.pal.controlOn
+							}
+							return a.chromeHairline()
+						}),
+					)
 
-			gui.Box(c.Key("shell-main-slot")).Grow(1).FillHeight().Clip().Children(renderMain)
-		})
+				gui.Box().Key("shell-main-slot").Style(s.Grow(1), s.Height(s.Fill), s.Overflow(s.Clip)).Children(renderMain)
+			})
 
-		// Floating 7px hit-area overlay centered over the sidebar seam so resizing
-		// never shifts flex layout width, never loses capture, and never triggers
-		// spring velocity overshoot on release.
-		if a.sidebarOpen && (sidebarT >= 0.99 || a.sidebarResizing) {
-			grip := gui.Box(c.Key("sidebar-resize-grip")).
-				Absolute().
-				Left(animSidebarW - 3).
-				Top(0).
-				Bottom(0).
-				Width(7).
-				Cursor(gui.CursorResizeEW).
-				HandleInput(func(ev gui.InputEvent) bool {
-					winX := a.sidebarGripX + ev.X
-					switch ev.Kind {
-					case gui.InputPointerDown:
-						if ev.Button != 0 {
-							return false
+			// Floating 7px hit-area overlay centered over the sidebar seam so resizing
+			// never shifts flex layout width, never loses capture, and stays smooth.
+			gui.Show(func() bool {
+				a.uiRev.Get()
+				return a.sidebarOpen
+			}, func() {
+				gripHover := gui.NewSignal(false)
+				grip := gui.Box().Key("sidebar-resize-grip").
+					Style(
+						s.Position(s.Absolute),
+						s.Left(func() s.Length { return s.Px(sidebarWSig.Get() - 3) }),
+						s.Top(0), s.Bottom(0), s.Width(7), s.Cursor(s.CursorResizeEW),
+					).
+					OnHover(gripHover.Set).
+					OnPointer(func(ev gui.PointerEvent) {
+						switch ev.Kind {
+						case gui.PointerPress:
+							if ev.Button != 0 {
+								return
+							}
+							a.sidebarResizing = true
+							a.sidebarDragStartX = ev.Window.X
+							a.sidebarDragStartW = a.sidebarWidth
+							sidebarResizingSig.Set(true)
+						case gui.PointerMove:
+							if !a.sidebarResizing {
+								return
+							}
+							w := a.sidebarDragStartW + (ev.Window.X - a.sidebarDragStartX)
+							if w < 204 {
+								w = 204
+							} else if w > 340 {
+								w = 340
+							}
+							a.sidebarWidth = w
+							sidebarWSig.Set(w)
+						case gui.PointerRelease, gui.PointerCancel:
+							if !a.sidebarResizing {
+								return
+							}
+							if ev.Kind == gui.PointerCancel {
+								a.sidebarWidth = a.sidebarDragStartW
+								sidebarWSig.Set(a.sidebarWidth)
+							}
+							a.sidebarResizing = false
+							sidebarResizingSig.Set(false)
 						}
-						a.sidebarResizing = true
-						a.sidebarDragStartX = winX
-						a.sidebarDragStartW = a.sidebarWidth
-						return true
-					case gui.InputPointerMove:
-						if !a.sidebarResizing {
-							return false
-						}
-						w := a.sidebarDragStartW + (winX - a.sidebarDragStartX)
-						if w < 204 {
-							w = 204
-						} else if w > 340 {
-							w = 340
-						}
-						a.sidebarWidth = w
-						return true
-					case gui.InputPointerUp:
-						if !a.sidebarResizing {
-							return false
-						}
-						if ev.Canceled {
-							a.sidebarWidth = a.sidebarDragStartW
-						}
-						a.sidebarResizing = false
-						return true
-					}
-					return false
-				})
-			a.sidebarGripX = grip.Bounds().X
-			if a.sidebarResizing || grip.Hovered() {
-				barCol := a.pal.surfaceActive
-				if a.sidebarResizing {
-					barCol = a.pal.controlOn
-				}
+					})
 				grip.Children(func() {
-					gui.Box(c).Absolute().Left(2).Top(0).Bottom(0).Width(3).Background(barCol)
+					gui.Show(func() bool { return sidebarResizingSig.Get() || gripHover.Get() }, func() {
+						gui.Box().Style(
+							s.Position(s.Absolute), s.Left(2), s.Top(0), s.Bottom(0), s.Width(3),
+							s.Background(func() s.Color {
+								if sidebarResizingSig.Get() {
+									return a.pal.controlOn
+								}
+								return a.pal.surfaceActive
+							}),
+						)
+					})
 				})
-			}
-		}
+			})
 
-		// Floating bottom-corner re-open buttons (hidden during Focus Mode for a pure canvas).
-		if !a.focusMode && !a.sidebarOpen {
-			gui.Box(c.Key("reopen-sidebar-wrap")).
-				Absolute().
-				Left(14).
-				Bottom(14).
-				Transition(gui.ElementTransition{
-					Animation: &springSnappy,
-					Enter:     &gui.Motion{X: -12, Scale: 0.9, Opacity: 0},
-					Exit:      &gui.Motion{X: -12, Scale: 0.9, Opacity: 0},
-				}).
-				Children(func() {
-					gui.Box(c).
-						Radius(radiusPill).
-						Background(a.popoverSurface()).
-						Border(1, a.chromeHairline()).
-						Shadow(0, 6, 18, 0, a.pal.shadowRaised).
-						Padding(2).
-						Children(func() {
-							a.iconButton(c, "bottom-open-sidebar", iconPanelLeft, a.sidebarToggleTooltip(), false).OnClick(func() {
-								a.sidebarOpen = true
+			// Floating bottom-corner re-open buttons (hidden during Focus Mode for a pure canvas).
+			gui.Show(func() bool {
+				a.uiRev.Get()
+				return !a.focusMode && !a.sidebarOpen
+			}, func() {
+				gui.Box().Key("reopen-sidebar-wrap").
+					Style(
+						s.Position(s.Absolute), s.Left(14), s.Bottom(14),
+						s.Enter(s.X(-12), s.Scale(0.9), s.Opacity(0)),
+						s.Exit(s.X(-12), s.Scale(0.9), s.Opacity(0)),
+						gui.Animate(&gui.Transition{Animation: springSnappy, Opacity: true, Pose: true}),
+					).
+					Children(func() {
+						gui.Box().
+							Style(s.Radius(radiusPill), s.Background(a.popoverSurface()), s.BorderWidth(1), s.BorderColor(a.chromeHairline()), s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 18, Spread: 0, Color: a.pal.shadowRaised}), s.Padding(2)).
+							Children(func() {
+								a.iconButton("bottom-open-sidebar", iconPanelLeft, a.sidebarToggleTooltip(), false).OnClick(func() {
+									a.sidebarOpen = true
+									a.bumpUI()
+								})
 							})
-						})
-				})
-		}
-		_, hasSel := a.selectedAsset()
-		if !a.focusMode && !a.inspectorOpen && ((a.screen == screenLibrary && hasSel) || a.previewOpen) {
-			gui.Box(c.Key("reopen-inspector-wrap")).
-				Absolute().
-				Right(14).
-				Bottom(14).
-				Transition(gui.ElementTransition{
-					Animation: &springSnappy,
-					Enter:     &gui.Motion{X: 12, Scale: 0.9, Opacity: 0},
-					Exit:      &gui.Motion{X: 12, Scale: 0.9, Opacity: 0},
-				}).
-				Children(func() {
-					gui.Box(c).
-						Radius(radiusPill).
-						Background(a.popoverSurface()).
-						Border(1, a.chromeHairline()).
-						Shadow(0, 6, 18, 0, a.pal.shadowRaised).
-						Padding(2).
-						Children(func() {
-							a.iconButton(c, "bottom-open-inspector", iconPanelRight, a.t("inspector.toggle"), false).OnClick(func() {
-								a.inspectorOpen = true
+					})
+			})
+			gui.Show(func() bool {
+				a.uiRev.Get()
+				a.libRev.Get()
+				a.inspRev.Get()
+				_, hasSel := a.selectedAsset()
+				return !a.focusMode && !a.inspectorOpen && ((a.screen == screenLibrary && hasSel) || a.previewOpen)
+			}, func() {
+				gui.Box().Key("reopen-inspector-wrap").
+					Style(
+						s.Position(s.Absolute), s.Right(14), s.Bottom(14),
+						s.Enter(s.X(12), s.Scale(0.9), s.Opacity(0)),
+						s.Exit(s.X(12), s.Scale(0.9), s.Opacity(0)),
+						gui.Animate(&gui.Transition{Animation: springSnappy, Opacity: true, Pose: true}),
+					).
+					Children(func() {
+						gui.Box().
+							Style(s.Radius(radiusPill), s.Background(a.popoverSurface()), s.BorderWidth(1), s.BorderColor(a.chromeHairline()), s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 18, Spread: 0, Color: a.pal.shadowRaised}), s.Padding(2)).
+							Children(func() {
+								a.iconButton("bottom-open-inspector", iconPanelRight, a.t("inspector.toggle"), false).OnClick(func() {
+									a.inspectorOpen = true
+									a.bumpUI()
+								})
 							})
-						})
-				})
-		}
+					})
+			})
 
-		// Whisper-quiet floating Focus Mode exit pill in top-right corner (never traps user).
-		if a.focusMode {
-			a.focusModeExitPill(c)
-		}
+			// Whisper-quiet floating Focus Mode exit pill in top-right corner (never traps user).
+			gui.Show(func() bool {
+				a.uiRev.Get()
+				return a.focusMode
+			}, func() {
+				a.focusModeExitPill()
+			})
+		})
 	})
 }
 
-func (a *App) focusModeExitPill(c *gui.Context) {
-	wrap := gui.Box(c.Key("focus-exit-wrap")).
-		Absolute().
-		Top(10).
-		Right(12).
-		Transition(gui.ElementTransition{
-			Animation: &springSnappy,
-			Enter:     &gui.Motion{Y: -8, Opacity: 0},
-			Exit:      &gui.Motion{Y: -8, Opacity: 0},
-		})
-	targetOp := float32(0.32)
-	if wrap.Hovered() {
-		targetOp = 0.96
-	}
-	wrap.Opacity(wrap.AnimateTo("focus-op", targetOp, animFast)).
+func (a *App) focusModeExitPill() {
+	gui.Box().Key("focus-exit-wrap").
+		Style(
+			s.Position(s.Absolute), s.Top(10), s.Right(12),
+			s.Opacity(0.32),
+			s.Hover(s.Opacity(0.96)),
+			s.Enter(s.Y(-8), s.Opacity(0)),
+			s.Exit(s.Y(-8), s.Opacity(0)),
+			gui.Animate(&gui.Transition{Animation: animFast, Opacity: true, Pose: true}),
+		).
 		Children(func() {
-			gui.Row(c).
-				Radius(radiusPill).
-				Background(a.popoverSurface()).
-				Border(1, a.chromeHairline()).
-				Shadow(0, 8, 22, 0, a.pal.shadowRaised).
-				Padding(4, 10).
-				Gap(6).
-				AlignItems(gui.Center).
+			gui.Row().
+				Style(s.Radius(radiusPill), s.Background(a.popoverSurface()), s.BorderWidth(1), s.BorderColor(a.chromeHairline()), s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 22, Spread: 0, Color: a.pal.shadowRaised}), s.Padding(4, 10), s.Gap(6), s.Align(s.Center)).
 				Children(func() {
-					a.toolButton(c, "focus-exit-btn", iconRestore, a.t("view.focusExit"), false).
-						Padding(2, 4).
+					a.toolButton("focus-exit-btn", iconRestore, a.t("view.focusExit"), false).
+						Style(s.Padding(2, 4)).
 						OnClick(func() {
 							a.toggleFocusMode()
 						})
@@ -266,115 +281,127 @@ func (a *App) inspectorShouldShow() bool {
 // resizable right Inspector panel (shared by Library and Inline Preview).
 // The inspector only slides open when an asset is actively selected, keeping
 // the browsing stage completely uncluttered when nothing is selected.
-func (a *App) withAnimatedInspector(c *gui.Context, key string, mainContent func()) {
+func (a *App) withAnimatedInspector(key string, mainContent func()) {
 	if a.inspectorWidth < 260 {
 		a.inspectorWidth = 316
 	} else if a.inspectorWidth > 460 {
 		a.inspectorWidth = 460
 	}
-	show := a.inspectorShouldShow()
-	row := gui.Row(c.Key(key)).Grow(1).FillWidth()
-	targetT := float32(0)
-	if show {
-		targetT = 1
-	}
-	inspT := row.AnimateTo("inspector-open", targetT, springSidebar)
-	if inspT < 0 {
-		inspT = 0
-	} else if inspT > 1 {
-		inspT = 1
-	}
-	animW := a.inspectorWidth * inspT
+	inspWSig := gui.NewSignal(a.inspectorWidth)
+	inspResizingSig := gui.NewSignal(false)
 
+	row := gui.Row().Key(key).Style(s.Grow(1), s.Width(s.Fill))
+	showInsp := func() bool {
+		a.uiRev.Get()
+		a.inspRev.Get()
+		a.libRev.Get()
+		return a.inspectorShouldShow()
+	}
 	row.Children(func() {
-		gui.Box(c.Key(key + "-main")).Grow(1).FillHeight().Clip().Children(mainContent)
+		gui.Box().Key(key+"-main").Style(s.Grow(1), s.Height(s.Fill), s.Overflow(s.Clip)).Children(mainContent)
 
-		if animW > 0.5 {
-			if show && (inspT >= 0.99 || a.inspectorResizing) {
-				seamCol := a.chromeHairline()
-				if a.inspectorResizing {
-					seamCol = a.pal.controlOn
-				}
-				gui.Box(c.Key(key + "-resize-seam")).
-					Width(1).
-					FillHeight().
-					Background(seamCol)
-			}
-
-			gui.Box(c.Key(key + "-insp-clip")).
-				Width(animW).
-				FillHeight().
-				Clip().
-				Children(func() {
-					slide := gui.Box(c.Key(key + "-insp-slide")).
-						Absolute().
-						Left(0).
-						Top(0).
-						Bottom(0).
-						Width(a.inspectorWidth)
-					if inspT < 0.995 {
-						slide.Opacity(0.35 + 0.65*inspT)
+		gui.Box().Key(key+"-resize-seam").
+			Style(
+				s.Width(func() s.Length {
+					if showInsp() {
+						return s.Px(1)
 					}
-					slide.Children(func() {
-						a.inspector(c)
+					return s.Px(0)
+				}),
+				s.Height(s.Fill),
+				s.Background(func() s.Color {
+					if inspResizingSig.Get() {
+						return a.pal.controlOn
+					}
+					return a.chromeHairline()
+				}),
+			)
+
+		gui.Box().Key(key+"-insp-clip").
+			Style(
+				s.Width(func() s.Length {
+					if showInsp() {
+						return s.Px(inspWSig.Get())
+					}
+					return s.Px(0)
+				}),
+				s.Opacity(func() float32 {
+					if showInsp() {
+						return 1
+					}
+					return 0
+				}),
+				s.Height(s.Fill), s.Overflow(s.Clip),
+				gui.Animate(&gui.Transition{Animation: springSidebar, Width: true, Opacity: true}),
+			).
+			Children(func() {
+				gui.Box().Style(s.Width(func() s.Length { return s.Px(inspWSig.Get()) }), s.Height(s.Fill)).Children(func() {
+					gui.Dynamic(func() {
+						if !showInsp() {
+							return
+						}
+						a.inspector()
 					})
 				})
-		}
+			})
 
-		if show && (inspT >= 0.99 || a.inspectorResizing) {
-			grip := gui.Box(c.Key(key + "-resize-grip")).
-				Absolute().
-				Right(animW - 3).
-				Top(0).
-				Bottom(0).
-				Width(7).
-				Cursor(gui.CursorResizeEW).
-				HandleInput(func(ev gui.InputEvent) bool {
-					winX := a.inspectorGripX + ev.X
+		gui.Show(showInsp, func() {
+			gripHover := gui.NewSignal(false)
+			grip := gui.Box().Key(key+"-resize-grip").
+				Style(
+					s.Position(s.Absolute),
+					s.Right(func() s.Length { return s.Px(inspWSig.Get() - 3) }),
+					s.Top(0), s.Bottom(0), s.Width(7), s.Cursor(s.CursorResizeEW),
+				).
+				OnHover(gripHover.Set).
+				OnPointer(func(ev gui.PointerEvent) {
 					switch ev.Kind {
-					case gui.InputPointerDown:
+					case gui.PointerPress:
 						if ev.Button != 0 {
-							return false
+							return
 						}
 						a.inspectorResizing = true
-						a.inspectorDragX = winX
+						a.inspectorDragX = ev.Window.X
 						a.inspectorDragW = a.inspectorWidth
-						return true
-					case gui.InputPointerMove:
+						inspResizingSig.Set(true)
+					case gui.PointerMove:
 						if !a.inspectorResizing {
-							return false
+							return
 						}
-						w := a.inspectorDragW - (winX - a.inspectorDragX)
+						w := a.inspectorDragW - (ev.Window.X - a.inspectorDragX)
 						if w < 260 {
 							w = 260
 						} else if w > 460 {
 							w = 460
 						}
 						a.inspectorWidth = w
-						return true
-					case gui.InputPointerUp:
+						inspWSig.Set(w)
+					case gui.PointerRelease, gui.PointerCancel:
 						if !a.inspectorResizing {
-							return false
+							return
 						}
-						if ev.Canceled {
+						if ev.Kind == gui.PointerCancel {
 							a.inspectorWidth = a.inspectorDragW
+							inspWSig.Set(a.inspectorWidth)
 						}
 						a.inspectorResizing = false
-						return true
+						inspResizingSig.Set(false)
 					}
-					return false
 				})
-			a.inspectorGripX = grip.Bounds().X
-			if a.inspectorResizing || grip.Hovered() {
-				barCol := a.pal.surfaceActive
-				if a.inspectorResizing {
-					barCol = a.pal.controlOn
-				}
-				grip.Children(func() {
-					gui.Box(c).Absolute().Left(2).Top(0).Bottom(0).Width(3).Background(barCol)
+			grip.Children(func() {
+				gui.Show(func() bool { return inspResizingSig.Get() || gripHover.Get() }, func() {
+					gui.Box().Style(
+						s.Position(s.Absolute), s.Left(2), s.Top(0), s.Bottom(0), s.Width(3),
+						s.Background(func() s.Color {
+							if inspResizingSig.Get() {
+								return a.pal.controlOn
+							}
+							return a.pal.surfaceActive
+						}),
+					)
 				})
-			}
-		}
+			})
+		})
 	})
 }
 
@@ -411,14 +438,256 @@ func (a *App) currentViewTitle() string {
 	return a.t("shell.allAssets")
 }
 
+type navRowSpec struct {
+	id             string
+	icon           *gui.SVG
+	depth          int
+	glideSelf      bool
+	label          func() string
+	count          func() int
+	tint           func() (s.Color, bool)
+	hasChildren    func() bool
+	expanded       func() bool
+	onToggleExpand func()
+	menu           func(m *gui.Menu)
+	onDrop         func([]string)
+}
+
+func (a *App) sidebarSearchFilter() string {
+	rawQ := strings.ToLower(strings.TrimSpace(a.searchQuery))
+	if rawQ == "" {
+		return ""
+	}
+	for _, sb := range a.standaloneBoards {
+		if strings.Contains(strings.ToLower(sb.Name), rawQ) {
+			return rawQ
+		}
+	}
+	for _, p := range a.projectList {
+		if strings.Contains(strings.ToLower(p.Name), rawQ) {
+			return rawQ
+		}
+	}
+	for _, f := range a.folders {
+		if strings.Contains(strings.ToLower(f.Name), rawQ) {
+			return rawQ
+		}
+	}
+	for _, tg := range a.tags {
+		if strings.Contains(strings.ToLower(tg.Name), rawQ) {
+			return rawQ
+		}
+	}
+	return ""
+}
+
+// arcNavRowReactive renders a retained sidebar row (used inside gui.For) whose
+// node stays alive across sibling reorders and navRev updates so MyGo's native
+// Position glide smoothly springs rows into place and drag sessions never drop.
+func (a *App) arcNavRowReactive(spec navRowSpec) {
+	id := spec.id
+	indent := float32(spec.depth * 18)
+	isTag := strings.HasPrefix(id, "tag:")
+	isFolder := strings.HasPrefix(id, "folder:")
+	isProject := strings.HasPrefix(id, "project:")
+
+	wrapAttrs := []s.Attr{s.Width(s.Fill)}
+	if spec.glideSelf {
+		wrapAttrs = append(wrapAttrs, gui.Animate(&gui.Transition{
+			Animation: springSnappy,
+			Position:  true,
+		}))
+	}
+	wrap := gui.Box().Key("nav-wrap-" + id).Style(wrapAttrs...)
+
+	dropHover := gui.NewSignal(false)
+	if spec.onDrop != nil {
+		wrap.OnDragOver(func(_ assetBatchDrag, over bool) {
+			dropHover.Set(over)
+		}).OnDrop(func(drag assetBatchDrag, _ gui.Point) {
+			dropHover.Set(false)
+			if len(drag.IDs) > 0 {
+				spec.onDrop(drag.IDs)
+			}
+		})
+	}
+
+	wrap.Children(func() {
+		dragging := gui.NewSignal(false)
+		hovering := gui.NewSignal(false)
+		isActive := func() bool {
+			a.navRev.Get()
+			return a.selectedNav == id
+		}
+
+		btn := gui.ButtonBase().Key("nav-" + id).
+			OnHover(hovering.Set).
+			Style(
+				s.Width(s.Fill), s.Padding(7, 10, 7, 8+indent), s.Gap(7), s.Radius(radiusControl), s.Align(s.Center),
+				s.Background(func() s.Color {
+					if dropHover.Get() {
+						return a.pal.surfaceActive
+					}
+					if dragging.Get() {
+						return a.pal.surfaceMuted
+					}
+					if hovering.Get() && !isActive() {
+						return a.pal.surfaceMuted
+					}
+					return s.Transparent
+				}),
+				s.BorderWidth(func() float32 {
+					if dropHover.Get() {
+						return 1
+					}
+					return 0
+				}),
+				s.BorderColor(a.pal.controlOn),
+				s.TextColor(func() s.Color {
+					if dropHover.Get() || hovering.Get() || isActive() {
+						return a.pal.ink
+					}
+					return a.pal.inkSecondary
+				}),
+				s.Opacity(func() float32 {
+					if dragging.Get() {
+						return 0.24
+					}
+					return 1
+				}),
+				gui.Animate(&gui.Transition{Animation: animFast, Colors: true, Opacity: true}),
+			).
+			OnClick(func() {
+				a.handleNav(id)
+			})
+		if spec.menu != nil {
+			btn.PopoverMenu(func(m *gui.Menu) {
+				a.styleMenu(m)
+				spec.menu(m)
+			})
+		}
+
+		onDragging := func(on bool) {
+			dragging.Set(on)
+			if !on {
+				a.lastReorderPair = ""
+			}
+		}
+		if isTag {
+			tagID := strings.TrimPrefix(id, "tag:")
+			btn.Drag(tagReorderDrag{ID: tagID}).
+				OnDragging(onDragging).
+				OnDragOver(func(d tagReorderDrag, over bool) {
+					if over && d.ID != tagID {
+						a.reorderTagLive(d.ID, tagID)
+						a.bumpNav()
+					}
+				}).
+				OnDrop(func(_ tagReorderDrag, _ gui.Point) {
+					a.lastReorderPair = ""
+				})
+		} else if isFolder {
+			folderID := strings.TrimPrefix(id, "folder:")
+			btn.Drag(folderReorderDrag{ID: folderID}).
+				OnDragging(onDragging).
+				OnDragOver(func(d folderReorderDrag, over bool) {
+					if over && d.ID != folderID {
+						a.reorderFolderLive(d.ID, folderID)
+					}
+				}).
+				OnDrop(func(_ folderReorderDrag, _ gui.Point) {
+					a.lastReorderPair = ""
+				})
+		} else if isProject {
+			projID := strings.TrimPrefix(id, "project:")
+			btn.Drag(projectReorderDrag{ID: projID}).
+				OnDragging(onDragging).
+				OnDragOver(func(d projectReorderDrag, over bool) {
+					if over && d.ID != projID {
+						a.reorderProjectLive(d.ID, projID)
+						a.bumpNav()
+					}
+				}).
+				OnDrop(func(_ projectReorderDrag, _ gui.Point) {
+					a.lastReorderPair = ""
+				})
+		}
+
+		btn.Children(func() {
+			gui.Show(isActive, func() {
+				glidingPillBg("sidebar-nav", radiusControl, a.pal.pillActive, a.pal.shadowResting)
+			})
+			if spec.hasChildren != nil && spec.onToggleExpand != nil {
+				gui.Show(spec.hasChildren, func() {
+					gui.ButtonBase().Key("nav-exp-"+id).
+						Style(
+							s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(6),
+							s.Background(s.Transparent), s.TextColor(a.pal.inkSecondary),
+							s.Hover(s.Background(a.pal.surfaceActive), s.TextColor(a.pal.ink)),
+							s.Pressed(s.Background(a.pal.surfaceActive), s.TextColor(a.pal.ink)),
+							gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+						).
+						OnClick(spec.onToggleExpand).
+						Children(func() {
+							gui.DynamicOn(spec.expanded, func(exp bool) {
+								chevIcon := iconChevronRgt
+								if exp {
+									chevIcon = iconChevronDown
+								}
+								gui.Icon(chevIcon).Style(s.Width(12), s.Height(12))
+							})
+						})
+				})
+				if spec.depth > 0 {
+					gui.Show(func() bool { return !spec.hasChildren() }, func() {
+						gui.Box().Style(s.Width(10), s.Height(1))
+					})
+				}
+			} else if spec.depth > 0 {
+				gui.Box().Style(s.Width(10), s.Height(1))
+			}
+			if spec.icon != nil {
+				if spec.tint != nil {
+					gui.Icon(spec.icon).Style(
+						s.Width(15), s.Height(15),
+						s.TextColor(func() s.Color {
+							a.navRev.Get()
+							if col, ok := spec.tint(); ok {
+								return col
+							}
+							if dropHover.Get() || hovering.Get() || isActive() {
+								return a.pal.ink
+							}
+							return a.pal.inkSecondary
+						}),
+					)
+				} else {
+					gui.Icon(spec.icon).Style(s.Width(15), s.Height(15))
+				}
+			}
+			gui.Text(spec.label).Style(s.FontSize(13), s.FontWeight(s.Bold), s.Grow(1), s.SingleLine(true))
+			if spec.count != nil {
+				gui.Show(func() bool {
+					a.navRev.Get()
+					return a.showSidebarCounts && spec.count() > 0
+				}, func() {
+					gui.Text(func() string {
+						a.navRev.Get()
+						return strconv.Itoa(spec.count())
+					}).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
+				})
+			}
+		})
+	})
+}
+
 // arcNavItem renders a stationary sidebar row with optional colored icon,
 // crisp vector expand/collapse chevron, right-click menu, and drag-drop target.
 // The active pill glides smoothly underneath all labels.
 func (a *App) arcNavItem(
-	c *gui.Context,
 	id string,
 	icon *gui.SVG,
-	iconTint *gui.Color,
+	iconTint *s.Color,
 	label string,
 	count int,
 	depth int,
@@ -430,355 +699,170 @@ func (a *App) arcNavItem(
 ) (gui.Element, bool) {
 	active := a.selectedNav == id
 	indent := float32(depth * 18)
-	isTag := strings.HasPrefix(id, "tag:")
-	isFolder := strings.HasPrefix(id, "folder:")
-	isProject := strings.HasPrefix(id, "project:")
-	reorderable := isTag || isFolder || isProject
 
-	// Outer wrapper isolates assetBatchDrag drops from reorder drops (MyGo's
-	// DragOver overwrites accepts per element) and drives smooth spring FLIP
-	// movement whenever sibling order changes.
-	wrap := gui.Box(c.Key("nav-wrap-" + id)).FillWidth()
-	if reorderable {
-		wrap.Transition(gui.ElementTransition{
-			Animation: &springSnappy,
-			Position:  true,
-		})
-	}
+	wrap := gui.Box().Key("nav-wrap-" + id).Style(s.Width(s.Fill))
 
-	dropHover := false
+	dropHover := gui.NewSignal(false)
 	if onDrop != nil {
-		if _, over := gui.DragOver[assetBatchDrag](wrap); over {
-			dropHover = true
-		}
-		if drag, ok := gui.Drop[assetBatchDrag](wrap); ok && len(drag.IDs) > 0 {
-			onDrop(drag.IDs)
-		}
+		wrap.OnDragOver(func(_ assetBatchDrag, over bool) {
+			dropHover.Set(over)
+		}).OnDrop(func(drag assetBatchDrag, _ gui.Point) {
+			dropHover.Set(false)
+			if len(drag.IDs) > 0 {
+				onDrop(drag.IDs)
+			}
+		})
 	}
 
 	var btn gui.Element
 	wrap.Children(func() {
-		btn = gui.ButtonBase(c.Key("nav-"+id)).
-			FillWidth().
-			Padding(7, 10, 7, 8+indent).
-			Gap(7).
-			Radius(radiusControl).
-			AlignItems(gui.Center).
+		baseFg := a.pal.inkSecondary
+		if active {
+			baseFg = a.pal.ink
+		}
+		hoverBg := a.pal.surfaceMuted
+		if active {
+			hoverBg = s.Transparent
+		}
+
+		btn = gui.ButtonBase().Key("nav-"+id).
+			Style(
+				s.Width(s.Fill), s.Padding(7, 10, 7, 8+indent), s.Gap(7), s.Radius(radiusControl), s.Align(s.Center),
+				s.Background(func() s.Color {
+					if dropHover.Get() {
+						return a.pal.surfaceActive
+					}
+					return s.Transparent
+				}),
+				s.BorderWidth(func() float32 {
+					if dropHover.Get() {
+						return 1
+					}
+					return 0
+				}),
+				s.BorderColor(a.pal.controlOn),
+				s.TextColor(func() s.Color {
+					if dropHover.Get() {
+						return a.pal.ink
+					}
+					return baseFg
+				}),
+				s.Hover(s.Background(hoverBg), s.TextColor(a.pal.ink)),
+				gui.Animate(&gui.Transition{Animation: animFast, Colors: true, Opacity: true}),
+			).
 			OnClick(func() {
 				a.handleNav(id)
 			})
 		if menu != nil {
-			btn.PopoverMenu(menu, a.popoverMenuOpts())
-		}
-
-		if isTag {
-			tagID := strings.TrimPrefix(id, "tag:")
-			btn.Drag(tagReorderDrag{ID: tagID})
-			if d, over := gui.DragOver[tagReorderDrag](btn); over && d.ID != tagID {
-				a.reorderTagLive(d.ID, tagID)
-			}
-			if _, ok := gui.Drop[tagReorderDrag](btn); ok {
-				a.lastReorderPair = ""
-			}
-		} else if isFolder {
-			folderID := strings.TrimPrefix(id, "folder:")
-			btn.Drag(folderReorderDrag{ID: folderID})
-			if d, over := gui.DragOver[folderReorderDrag](btn); over && d.ID != folderID {
-				a.reorderFolderLive(d.ID, folderID)
-			}
-			if _, ok := gui.Drop[folderReorderDrag](btn); ok {
-				a.lastReorderPair = ""
-			}
-		} else if isProject {
-			projID := strings.TrimPrefix(id, "project:")
-			btn.Drag(projectReorderDrag{ID: projID})
-			if d, over := gui.DragOver[projectReorderDrag](btn); over && d.ID != projID {
-				a.reorderProjectLive(d.ID, projID)
-			}
-			if _, ok := gui.Drop[projectReorderDrag](btn); ok {
-				a.lastReorderPair = ""
-			}
-		}
-
-		dragging := reorderable && btn.Dragging()
-		targetOp := float32(1.0)
-		if dragging {
-			targetOp = 0.24
-		}
-		if op := btn.AnimateTo("drag-op", targetOp, animFast); op < 0.995 {
-			btn.Opacity(op)
-		}
-
-		targetFg := a.pal.inkSecondary
-		if active || btn.Hovered() || dropHover {
-			targetFg = a.pal.ink
-		}
-		fg := btn.AnimateColor("fg", targetFg, animFast)
-
-		if dropHover {
-			btn.Background(a.pal.surfaceActive).Border(1, a.pal.controlOn)
-		} else if dragging {
-			btn.Background(a.pal.surfaceMuted)
-		} else if !active {
-			hoverBg := gui.Transparent
-			if btn.Hovered() {
-				hoverBg = a.pal.surfaceMuted
-			}
-			btn.Background(btn.AnimateColor("hbg", hoverBg, animFast))
+			btn.PopoverMenu(func(m *gui.Menu) {
+				a.styleMenu(m)
+				menu(m)
+			})
 		}
 
 		btn.Children(func() {
+			if active {
+				glidingPillBg("sidebar-nav", radiusControl, a.pal.pillActive, a.pal.shadowResting)
+			}
 			if hasChildren && onToggleExpand != nil {
 				chevIcon := iconChevronRgt
 				if expanded {
 					chevIcon = iconChevronDown
 				}
-				chevBtn := gui.ButtonBase(c.Key("nav-exp-"+id)).
-					Size(20, 20).
-					Center().
-					Radius(6).
-					OnClick(onToggleExpand)
-				cbg := gui.Transparent
-				cfg := a.pal.inkSecondary
-				if chevBtn.Hovered() || chevBtn.Pressed() {
-					cbg = a.pal.surfaceActive
-					cfg = a.pal.ink
-				}
-				chevBtn.Background(chevBtn.AnimateColor("cbg", cbg, animFast)).
-					TextColor(chevBtn.AnimateColor("cfg", cfg, animFast)).
+				gui.ButtonBase().Key("nav-exp-"+id).
+					Style(
+						s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(6),
+						s.Background(s.Transparent), s.TextColor(a.pal.inkSecondary),
+						s.Hover(s.Background(a.pal.surfaceActive), s.TextColor(a.pal.ink)),
+						s.Pressed(s.Background(a.pal.surfaceActive), s.TextColor(a.pal.ink)),
+						gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+					).
+					OnClick(onToggleExpand).
 					Children(func() {
-						gui.Icon(c, chevIcon).Size(12, 12)
+						gui.Icon(chevIcon).Style(s.Width(12), s.Height(12))
 					})
 			} else if depth > 0 {
-				gui.Box(c).Size(10, 1)
+				gui.Box().Style(s.Width(10), s.Height(1))
 			}
 			if icon != nil {
-				ic := fg
 				if iconTint != nil {
-					ic = *iconTint
+					gui.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(*iconTint))
+				} else {
+					gui.Icon(icon).Style(s.Width(15), s.Height(15))
 				}
-				gui.Icon(c, icon).Size(15, 15).TextColor(ic)
 			}
-			gui.Text(c, label).FontSize(13).Bold().TextColor(fg).Grow(1).SingleLine()
+			gui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Bold), s.Grow(1), s.SingleLine(true))
 			if a.showSidebarCounts && count > 0 {
-				gui.Text(c, strconv.Itoa(count)).FontSize(11).TextColor(a.pal.inkMuted).SingleLine()
+				gui.Text(strconv.Itoa(count)).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
 			}
 		})
 	})
 	return btn, active
 }
 
-func (a *App) sidebar(c *gui.Context) {
-	a.ensureTagTree()
-	a.ensureFolderTree()
-	browseMode := a.effectiveBrowseMode()
-	services := c.Services()
-	rawQ := strings.ToLower(strings.TrimSpace(a.searchQuery))
-	sf := ""
-	if rawQ != "" {
-		matchedNav := false
-		for _, sb := range a.standaloneBoards {
-			if strings.Contains(strings.ToLower(sb.Name), rawQ) {
-				matchedNav = true
-				break
-			}
-		}
-		if !matchedNav {
-			for _, p := range a.projectList {
-				if strings.Contains(strings.ToLower(p.Name), rawQ) {
-					matchedNav = true
-					break
-				}
-			}
-		}
-		if !matchedNav {
-			for _, f := range a.folders {
-				if strings.Contains(strings.ToLower(f.Name), rawQ) {
-					matchedNav = true
-					break
-				}
-			}
-		}
-		if !matchedNav {
-			for _, tg := range a.tags {
-				if strings.Contains(strings.ToLower(tg.Name), rawQ) {
-					matchedNav = true
-					break
-				}
-			}
-		}
-		if matchedNav {
-			sf = rawQ
-		}
-	}
+func (a *App) sidebar(sidebarWSig *gui.Signal[float32]) {
+	searchSig := a.wireString(&a.searchQuery)
 
-	gui.Column(c).
-		Fill().
-		Clip().
-		Background(a.pal.surface).
+	gui.Column().
+		Style(s.Width(func() s.Length { return s.Px(sidebarWSig.Get()) }), s.Height(s.Fill), s.Overflow(s.Clip), s.Background(a.pal.surface)).
 		Children(func() {
-				// Sidebar top header:
-				// - macOS: native traffic lights clearance (left) + account & settings (right)
-				// - Windows/Linux: clean brand header (logo + title)
-				gui.Row(c).
-					Height(48).
-					Padding(0, 10, 0, 14).
-					Gap(6).
-					AlignItems(gui.Center).
-					DragWindow().
-					Children(func() {
-						if useMacChrome {
-							a.macTrafficLightSpacer(c)
-							gui.Box(c).Grow(1).FillHeight().DragWindow()
-							a.macSidebarHeaderUtilities(c)
-						} else {
-							if bm := a.brandLogo(); bm != nil {
-								gui.Image(c, bm).Size(20, 20).Fit(gui.Contain)
-							}
-							gui.Text(c, a.libraryTitle()).Bold().FontSize(13).Grow(1).SingleLine()
+			// Sidebar top header:
+			// - macOS: native traffic lights clearance (left) + account & settings (right)
+			// - Windows/Linux: clean brand header (logo + title)
+			gui.Row().
+				Style(s.Height(48), s.Padding(0, 10, 0, 14), s.Gap(6), s.Align(s.Center)).
+				DragWindow().
+				Children(func() {
+					if useMacChrome {
+						a.macTrafficLightSpacer()
+						gui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
+						a.macSidebarHeaderUtilities()
+					} else {
+						if bm := a.brandLogo(); bm != nil {
+							gui.Image(bm).Fit(gui.Contain).Style(s.Width(20), s.Height(20))
 						}
-					})
-
-				// Single unified search bar (filters assets, projects & matching nav items) + Ctrl+T launcher.
-				gui.Row(c).Padding(6, 10, 6, 10).Gap(6).AlignItems(gui.Center).Children(func() {
-					sbSearch := gui.SearchField(c.Key("library-search"), &a.searchQuery).
-						Bind(&a.searchHandle).
-						Placeholder(a.t("library.search")).
-						Label(a.t("library.search")).
-						Grow(1).
-						OnChange(func() {
-							a.projSearchQuery = a.searchQuery
-							a.applyFilters()
-						})
-					if a.glassActive {
-						sbSearch.Border(1, a.chromeHairline())
+						gui.Text(a.libraryTitle()).Style(s.FontWeight(s.Bold), s.FontSize(13), s.Grow(1), s.SingleLine(true))
 					}
-					a.iconButton(c, "sb-goto-btn", iconCommand, fmt.Sprintf("%s (%s)", a.t("goto.title"), a.shortcutLabel("quick_goto")), a.gotoOpen).OnClick(func() {
-						a.openGotoModal()
-					})
 				})
 
-				// Scrollable navigation tree with gliding pill highlight.
-				gui.Scroll(c.Key("nav-scroll")).Grow(1).FillWidth().Children(func() {
-					track := gui.Column(c.Key("sidebar-nav-track")).Padding(4, 10, 12, 10).Gap(2)
-					var activeBtn gui.Element
-					var hasActive bool
-					addNav := func(id string, icon *gui.SVG, tint *gui.Color, label string, count int, depth int, hasChildren, expanded bool, onToggle func(), menu func(m *gui.Menu), onDrop func([]string)) {
-						btn, active := a.arcNavItem(c, id, icon, tint, label, count, depth, hasChildren, expanded, onToggle, menu, onDrop)
-						if active {
-							activeBtn = btn
-							hasActive = true
+			// Single unified search bar (kept outside navRev Dynamic so typing never loses focus).
+			gui.Row().Style(s.Padding(6, 10, 6, 10), s.Gap(6), s.Align(s.Center)).Children(func() {
+				searchAttrs := []s.Attr{s.Grow(1)}
+				if a.glassActive {
+					searchAttrs = append(searchAttrs, s.BorderWidth(1), s.BorderColor(a.chromeHairline()))
+				}
+				gui.SearchField(searchSig).
+					Placeholder(a.t("library.search")).Key("library-search").
+					Ref(&a.searchEl).
+					Label(a.t("library.search")).
+					OnChange(func() {
+						a.searchQuery = searchSig.Peek()
+						a.projSearchQuery = a.searchQuery
+						a.applyFilters()
+						a.bumpNav()
+					}).
+					Style(searchAttrs...)
+				a.iconButton("sb-goto-btn", iconCommand, fmt.Sprintf("%s (%s)", a.t("goto.title"), a.shortcutLabel("quick_goto")), a.gotoOpen).OnClick(func() {
+					a.openGotoModal()
+				})
+			})
+
+			// Scrollable navigation tree with gliding pill highlight.
+			// Keep sidebar-nav-track mounted outside Dynamic so MyGo's e.enters()
+			// sees an already-laid-out parent and plays Enter/Match transitions cleanly.
+			smoothScrollView(nil).Key("nav-scroll").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+				track := gui.Column().Key("sidebar-nav-track").Style(s.Padding(4, 10, 12, 10), s.Gap(2))
+				track.Children(func() {
+					gui.Dynamic(func() {
+						a.navRev.Get()
+						a.ensureTagTree()
+						a.ensureFolderTree()
+						sf := a.sidebarSearchFilter()
+
+						addNav := func(id string, icon *gui.SVG, tint *s.Color, label string, count int, depth int, hasChildren, expanded bool, onToggle func(), menu func(m *gui.Menu), onDrop func([]string)) {
+							a.arcNavItem(id, icon, tint, label, count, depth, hasChildren, expanded, onToggle, menu, onDrop)
 						}
-					}
 
-					guideCol := gui.RGBA(255, 255, 255, 0.22)
-					if !a.dark {
-						guideCol = gui.RGBA(24, 24, 27, 0.18)
-					}
-
-					var renderTagNodes func(list []model.Tag, depth int)
-					renderTagNodes = func(list []model.Tag, depth int) {
-						for _, tag := range list {
-							tg := tag
-							if sf != "" && !a.tagBranchMatches(tg.ID, sf) {
-								continue
-							}
-							children := a.tagChildren[tg.ID]
-							hasCh := len(children) > 0
-							expanded := a.expandedTags[tg.ID] || sf != ""
-							tagID := tg.ID
-							var tint *gui.Color
-							if col, ok := a.effectiveTagColor(tagID); ok {
-								cc := col
-								tint = &cc
-							}
-							addNav(
-								"tag:"+tagID,
-								iconTag,
-								tint,
-								tg.Name,
-								a.tagDisplayCount(tagID),
-								depth,
-								hasCh,
-								expanded,
-								func() { a.toggleTagExpand(tagID) },
-								func(m *gui.Menu) { a.buildTagContextMenu(m, tg, services) },
-								func(ids []string) { a.batchApplyTag(ids, tagID) },
-							)
-							if hasCh && expanded {
-								// Wrap nested children in a container that draws ONE continuous
-								// neutral white guide line from top to bottom (no broken segments).
-								lineX := float32(depth*18) + 18
-								chCol := gui.Column(c.Key("tag-ch-" + tagID)).
-									FillWidth().
-									Gap(2).
-									Transition(gui.ElementTransition{
-										Animation: &springSnappy,
-										Position:  true,
-									}).
-									Draw(func(p *gui.Painter, r gui.Rect) {
-										if r.H > 6 {
-											p.Fill(gui.Rect{X: r.X + lineX, Y: r.Y + 2, W: 1, H: r.H - 6}, guideCol, 0.5)
-										}
-									})
-								chCol.Children(func() {
-									renderTagNodes(children, depth+1)
-								})
-							}
-						}
-					}
-
-					var renderFolderNodes func(list []model.Folder, depth int)
-					renderFolderNodes = func(list []model.Folder, depth int) {
-						for _, folder := range list {
-							f := folder
-							if sf != "" && !a.folderBranchMatches(f.ID, sf) {
-								continue
-							}
-							children := a.folderChildren[f.ID]
-							hasCh := len(children) > 0
-							expanded := a.expandedFolders[f.ID] || sf != ""
-							fid := f.ID
-							var tint *gui.Color
-							if col, ok := a.effectiveFolderColor(fid); ok {
-								cc := col
-								tint = &cc
-							}
-							addNav(
-								"folder:"+fid,
-								iconFolder,
-								tint,
-								f.Name,
-								a.folderDisplayCount(fid),
-								depth,
-								hasCh,
-								expanded,
-								func() { a.toggleFolderExpand(fid) },
-								func(m *gui.Menu) { a.buildFolderContextMenu(m, f, services) },
-								func(ids []string) { a.batchApplyFolder(ids, fid) },
-							)
-							if hasCh && expanded {
-								lineX := float32(depth*18) + 18
-								chCol := gui.Column(c.Key("folder-ch-" + fid)).
-									FillWidth().
-									Gap(2).
-									Transition(gui.ElementTransition{
-										Animation: &springSnappy,
-										Position:  true,
-									}).
-									Draw(func(p *gui.Painter, r gui.Rect) {
-										if r.H > 6 {
-											p.Fill(gui.Rect{X: r.X + lineX, Y: r.Y + 2, W: 1, H: r.H - 6}, guideCol, 0.5)
-										}
-									})
-								chCol.Children(func() {
-									renderFolderNodes(children, depth+1)
-								})
-							}
-						}
-					}
-
-					track.Children(func() {
 						addNav("tag-all", iconLibrary, nil, a.t("shell.allAssets"), a.allAssetsCount, 0, false, false, nil, nil, nil)
 						if a.showSidebarUntagged {
 							addNav("filter-untagged", iconInbox, nil, a.t("shell.untagged"), a.untaggedCount, 0, false, false, nil, nil, nil)
@@ -797,38 +881,40 @@ func (a *App) sidebar(c *gui.Context) {
 						}
 
 						// Boards section header with inline "+" creator button.
-						gui.Row(c).FillWidth().Padding(14, 4, 4, 10).AlignItems(gui.Center).Children(func() {
-							a.sectionLabel(c, a.t("shell.boards"))
-							gui.Spacer(c)
-							a.miniHeaderButton(c, "sb-add-board", iconPlus, a.t("board.newStandalone"), a.newStandaloneBoardOpen).OnClick(func() {
+						gui.Row().Style(s.Width(s.Fill), s.Padding(14, 4, 4, 10), s.Align(s.Center)).Children(func() {
+							a.sectionLabel(a.t("shell.boards"))
+							gui.Spacer()
+							a.miniHeaderButton("sb-add-board", iconPlus, a.t("board.newStandalone"), a.newStandaloneBoardOpen).OnClick(func() {
 								a.newStandaloneBoardOpen = !a.newStandaloneBoardOpen
+								a.bumpNav()
 							})
 						})
 
 						if a.newStandaloneBoardOpen {
-							gui.Row(c.Key("inline-new-board-row")).
-								Padding(4, 4, 6, 4).
-								Gap(4).
-								AlignItems(gui.Center).
-								Transition(gui.ElementTransition{
-									Animation: &springSmooth,
-									Enter:     &gui.Motion{Y: -6, Opacity: 0, Collapse: true},
-									Exit:      &gui.Motion{Y: -6, Opacity: 0, Collapse: true},
-								}).
+							rowAttrs := []s.Attr{s.Padding(4, 4, 6, 4), s.Gap(4), s.Align(s.Center)}
+							if a.shouldAnimateKey("sb-new-board", true) {
+								rowAttrs = append(rowAttrs, s.Enter(s.Y(-6), s.Opacity(0)), gui.Animate(&gui.Transition{Animation: springSmooth, Opacity: true, Pose: true}))
+							}
+							gui.Row().Key("inline-new-board-row").
+								Style(rowAttrs...).
 								Children(func() {
-									gui.TextInput(c.Key("new-standalone-board"), &a.newStandaloneBoardName).
+									gui.TextInput(a.wireString(&a.newStandaloneBoardName)).
 										Placeholder(a.t("board.newStandalone")).
+										OnSubmit(func() { a.createStandaloneBoard() }).Key("new-standalone-board").
 										AutoFocus().
-										Grow(1).
-										OnSubmit(func() { a.createStandaloneBoard() })
-									a.iconButton(c, "new-sb-ok", iconCheck, a.t("project.addBoard"), true).OnClick(func() {
+										Style(s.Grow(1))
+
+									a.iconButton("new-sb-ok", iconCheck, a.t("project.addBoard"), true).OnClick(func() {
 										a.createStandaloneBoard()
 									})
-									a.iconButton(c, "new-sb-x", iconX, a.t("common.cancel"), false).OnClick(func() {
+									a.iconButton("new-sb-x", iconX, a.t("common.cancel"), false).OnClick(func() {
 										a.newStandaloneBoardOpen = false
 										a.newStandaloneBoardName = ""
+										a.bumpNav()
 									})
 								})
+						} else {
+							a.shouldAnimateKey("sb-new-board", false)
 						}
 
 						for _, sb := range a.standaloneBoards {
@@ -842,83 +928,137 @@ func (a *App) sidebar(c *gui.Context) {
 									a.menuSub(m, iconFolder, a.t("board.moveToProject"), func(sm *gui.Menu) {
 										for _, p := range a.projectList {
 											proj := p
-											if a.menuItem(sm, iconFolder, proj.Name, "", false).Chosen() {
+											a.menuItem(sm, iconFolder, proj.Name, "", false).OnClick(func() {
 												a.moveBoardToProject(bID, proj.ID)
-											}
+											})
 										}
 									})
 									m.Separator()
 								}
-								if a.menuItem(m, iconTrash, a.t("board.deleteBoard"), "Del", true).Chosen() {
+								a.menuItem(m, iconTrash, a.t("board.deleteBoard"), "Del", true).OnClick(func() {
 									a.deleteStandaloneBoardPrompt(board)
-								}
+								})
 							}, func(ids []string) {
 								a.sendAssetsToBoard(ids, bID)
 							})
 						}
 
 						// Projects section header with inline "+" creator button.
-						gui.Row(c).FillWidth().Padding(14, 4, 4, 10).AlignItems(gui.Center).Children(func() {
-							a.sectionLabel(c, a.t("shell.projects"))
-							gui.Spacer(c)
-							a.miniHeaderButton(c, "sb-add-proj", iconPlus, a.t("project.new"), false).OnClick(func() {
+						gui.Row().Style(s.Width(s.Fill), s.Padding(14, 4, 4, 10), s.Align(s.Center)).Children(func() {
+							a.sectionLabel(a.t("shell.projects"))
+							gui.Spacer()
+							a.miniHeaderButton("sb-add-proj", iconPlus, a.t("project.new"), false).OnClick(func() {
 								a.openNewProjectModal()
+								a.bumpModal()
 							})
 						})
+					})
 
-						for i, p := range a.projectList {
-							idx := i
-							proj := p
-							if sf != "" && !strings.Contains(strings.ToLower(proj.Name), sf) {
-								continue
+					// Retained reorderable Projects list: gui.For keeps each row node
+					// alive across swaps so Position glides smoothly with springSnappy.
+					gui.Column().Key("sb-projects-list").Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+						gui.For(func() []string {
+							a.navRev.Get()
+							sf := a.sidebarSearchFilter()
+							ids := make([]string, 0, len(a.projectList))
+							for _, p := range a.projectList {
+								if sf != "" && !strings.Contains(strings.ToLower(p.Name), sf) {
+									continue
+								}
+								ids = append(ids, p.ID)
 							}
-							projID := proj.ID
-							addNav("project:"+projID, iconFolder, nil, proj.Name, 0, 0, false, false, nil, func(m *gui.Menu) {
-								moved := false
-								if idx > 0 {
-									moved = true
-									if a.menuItem(m, iconChevronUp, a.t("common.moveUp"), "", false).Chosen() {
-										a.moveProjectOrder(projID, -1)
+							return ids
+						}, func(id string) string { return id }, func(projID string) {
+							a.arcNavRowReactive(navRowSpec{
+								id:        "project:" + projID,
+								icon:      iconFolder,
+								depth:     0,
+								glideSelf: true,
+								label: func() string {
+									a.navRev.Get()
+									for _, p := range a.projectList {
+										if p.ID == projID {
+											return p.Name
+										}
 									}
-								}
-								if idx < len(a.projectList)-1 {
-									moved = true
-									if a.menuItem(m, iconChevronDown, a.t("common.moveDown"), "", false).Chosen() {
-										a.moveProjectOrder(projID, 1)
+									return ""
+								},
+								menu: func(m *gui.Menu) {
+									idx := -1
+									for i, p := range a.projectList {
+										if p.ID == projID {
+											idx = i
+											break
+										}
 									}
-								}
-								if moved {
-									m.Separator()
-								}
-								if a.menuItem(m, iconEdit, a.t("project.edit"), "", false).Chosen() {
-									a.openProject(projID)
-									a.openEditProjectModal()
-								}
-								if a.menuItem(m, iconTrash, a.t("project.delete"), "Del", true).Chosen() {
-									a.deleteProjectPrompt(projID)
-								}
-							}, func(ids []string) {
-								a.batchReferenceToProject(ids, projID)
+									moved := false
+									if idx > 0 {
+										moved = true
+										a.menuItem(m, iconChevronUp, a.t("common.moveUp"), "", false).OnClick(func() {
+											a.moveProjectOrder(projID, -1)
+											a.bumpNav()
+										})
+									}
+									if idx >= 0 && idx < len(a.projectList)-1 {
+										moved = true
+										a.menuItem(m, iconChevronDown, a.t("common.moveDown"), "", false).OnClick(func() {
+											a.moveProjectOrder(projID, 1)
+											a.bumpNav()
+										})
+									}
+									if moved {
+										m.Separator()
+									}
+									a.menuItem(m, iconEdit, a.t("project.edit"), "", false).OnClick(func() {
+										a.openProject(projID)
+										a.openEditProjectModal()
+										a.bumpModal()
+									})
+									a.menuItem(m, iconTrash, a.t("project.delete"), "Del", true).OnClick(func() {
+										a.deleteProjectPrompt(projID)
+									})
+								},
+								onDrop: func(ids []string) {
+									a.batchReferenceToProject(ids, projID)
+								},
 							})
-						}
+						})
+					})
 
-						// Active classification section (Folders <-> Tags) with smooth slide + fade transition.
+					// Active classification section (Folders <-> Tags) kept in its own
+					// DynamicOn keyed by browseMode so switching modes plays the smooth
+					// horizontal slide while gui.For trees stay mounted for live spring reordering.
+					gui.DynamicOn(func() string {
+						a.navRev.Get()
+						return a.effectiveBrowseMode()
+					}, func(browseMode string) {
+						enterX := float32(14)
+						paneKey := "sb-pane-tags"
 						if browseMode == "folders" {
-							gui.Column(c.Key("sb-pane-folders")).
-								FillWidth().
-								Gap(2).
-								Transition(gui.ElementTransition{
-									Animation: &springSmooth,
-									Enter:     &gui.Motion{X: -14, Opacity: 0},
-									Exit:      &gui.Motion{X: -14, Opacity: 0},
-								}).
-								Children(func() {
-									gui.Row(c).FillWidth().Padding(14, 4, 4, 10).Gap(2).AlignItems(gui.Center).Children(func() {
-										a.sectionLabel(c, a.t("shell.folders"))
-										gui.Spacer(c)
-										a.miniHeaderButton(c, "sb-add-folder", iconPlus, a.t("folder.new"), a.newFolderOpen).OnClick(func() {
+							enterX = -14
+							paneKey = "sb-pane-folders"
+						}
+						guideCol := s.RGBA(255, 255, 255, 0.22)
+						if !a.dark {
+							guideCol = s.RGBA(24, 24, 27, 0.18)
+						}
+						pane := gui.Column().Key(paneKey).Style(
+							s.Width(s.Fill), s.Gap(2),
+							s.Enter(s.X(enterX), s.Opacity(0)),
+							gui.Animate(&gui.Transition{Animation: springSmooth, Opacity: true, Pose: true}),
+						)
+						pane.Children(func() {
+							// Header + inline creator form.
+							gui.Dynamic(func() {
+								a.navRev.Get()
+								if browseMode == "folders" {
+									gui.Row().Style(s.Width(s.Fill), s.Padding(14, 4, 4, 10), s.Gap(2), s.Align(s.Center)).Children(func() {
+										a.sectionLabel(a.t("shell.folders"))
+										gui.Spacer()
+										a.miniHeaderButton("sb-add-folder", iconPlus, a.t("folder.new"), a.newFolderOpen).OnClick(func() {
 											a.newFolderParentID = ""
 											a.newFolderOpen = !a.newFolderOpen
+											a.bumpNav()
 										})
 									})
 
@@ -929,197 +1069,357 @@ func (a *App) sidebar(c *gui.Context) {
 												placeholder = pf.Name + " / " + a.t("folder.newSub")
 											}
 										}
-										gui.Row(c.Key("inline-new-folder-row")).
-											Padding(4, 4, 6, 4).
-											Gap(4).
-											AlignItems(gui.Center).
-											Transition(gui.ElementTransition{
-												Animation: &springSmooth,
-												Enter:     &gui.Motion{Y: -6, Opacity: 0, Collapse: true},
-												Exit:      &gui.Motion{Y: -6, Opacity: 0, Collapse: true},
-											}).
+										nfAttrs := []s.Attr{s.Padding(4, 4, 6, 4), s.Gap(4), s.Align(s.Center)}
+										if a.shouldAnimateKey("sb-new-folder", true) {
+											nfAttrs = append(nfAttrs, s.Enter(s.Y(-6), s.Opacity(0)), gui.Animate(&gui.Transition{Animation: springSmooth, Opacity: true, Pose: true}))
+										}
+										gui.Row().Key("inline-new-folder-row").
+											Style(nfAttrs...).
 											Children(func() {
-												gui.TextInput(c.Key("new-folder"), &a.newFolderName).
+												gui.TextInput(a.wireString(&a.newFolderName)).
 													Placeholder(placeholder).
+													OnSubmit(func() { a.createFolder() }).Key("new-folder").
 													AutoFocus().
-													Grow(1).
-													OnSubmit(func() { a.createFolder() })
-												a.iconButton(c, "new-folder-ok", iconCheck, a.t("folder.create"), true).OnClick(func() {
+													Style(s.Grow(1))
+
+												a.iconButton("new-folder-ok", iconCheck, a.t("folder.create"), true).OnClick(func() {
 													a.createFolder()
 												})
-												a.iconButton(c, "new-folder-x", iconX, a.t("common.cancel"), false).OnClick(func() {
+												a.iconButton("new-folder-x", iconX, a.t("common.cancel"), false).OnClick(func() {
 													a.newFolderOpen = false
 													a.newFolderName = ""
 													a.newFolderParentID = ""
+													a.bumpNav()
 												})
 											})
+									} else {
+										a.shouldAnimateKey("sb-new-folder", false)
 									}
-									if len(a.folders) > 0 {
-										renderFolderNodes(a.folderChildren[""], 0)
-									}
-								})
-						} else {
-							gui.Column(c.Key("sb-pane-tags")).
-								FillWidth().
-								Gap(2).
-								Transition(gui.ElementTransition{
-									Animation: &springSmooth,
-									Enter:     &gui.Motion{X: 14, Opacity: 0},
-									Exit:      &gui.Motion{X: 14, Opacity: 0},
-								}).
-								Children(func() {
-									gui.Row(c).FillWidth().Padding(14, 4, 4, 10).AlignItems(gui.Center).Children(func() {
-										a.sectionLabel(c, a.t("shell.tags"))
-										gui.Spacer(c)
-										a.miniHeaderButton(c, "sb-add-tag", iconPlus, a.t("tag.new"), a.newTagOpen).OnClick(func() {
+								} else {
+									gui.Row().Style(s.Width(s.Fill), s.Padding(14, 4, 4, 10), s.Align(s.Center)).Children(func() {
+										a.sectionLabel(a.t("shell.tags"))
+										gui.Spacer()
+										a.miniHeaderButton("sb-add-tag", iconPlus, a.t("tag.new"), a.newTagOpen).OnClick(func() {
 											a.newTagOpen = !a.newTagOpen
+											a.bumpNav()
 										})
 									})
 
 									if a.newTagOpen {
-										gui.Row(c.Key("inline-new-tag-row")).
-											Padding(4, 4, 6, 4).
-											Gap(4).
-											AlignItems(gui.Center).
-											Transition(gui.ElementTransition{
-												Animation: &springSmooth,
-												Enter:     &gui.Motion{Y: -6, Opacity: 0, Collapse: true},
-												Exit:      &gui.Motion{Y: -6, Opacity: 0, Collapse: true},
-											}).
+										ntAttrs := []s.Attr{s.Padding(4, 4, 6, 4), s.Gap(4), s.Align(s.Center)}
+										if a.shouldAnimateKey("sb-new-tag", true) {
+											ntAttrs = append(ntAttrs, s.Enter(s.Y(-6), s.Opacity(0)), gui.Animate(&gui.Transition{Animation: springSmooth, Opacity: true, Pose: true}))
+										}
+										gui.Row().Key("inline-new-tag-row").
+											Style(ntAttrs...).
 											Children(func() {
-												gui.TextInput(c.Key("new-tag"), &a.newTagName).
+												gui.TextInput(a.wireString(&a.newTagName)).
 													Placeholder(a.t("tag.new")).
+													OnSubmit(func() { a.createTag() }).Key("new-tag").
 													AutoFocus().
-													Grow(1).
-													OnSubmit(func() { a.createTag() })
-												a.iconButton(c, "new-tag-ok", iconCheck, a.t("tag.create"), true).OnClick(func() {
+													Style(s.Grow(1))
+
+												a.iconButton("new-tag-ok", iconCheck, a.t("tag.create"), true).OnClick(func() {
 													a.createTag()
 												})
-												a.iconButton(c, "new-tag-x", iconX, a.t("common.cancel"), false).OnClick(func() {
+												a.iconButton("new-tag-x", iconX, a.t("common.cancel"), false).OnClick(func() {
 													a.newTagOpen = false
 													a.newTagName = ""
+													a.bumpNav()
 												})
 											})
+									} else {
+										a.shouldAnimateKey("sb-new-tag", false)
 									}
+								}
+							})
 
-									if len(a.tags) > 0 {
-										renderTagNodes(a.tagChildren[""], 0)
-									}
+							if browseMode == "folders" {
+								var renderFolderFor func(parentID string, depth int)
+								renderFolderFor = func(parentID string, depth int) {
+									gui.For(func() []string {
+										a.navRev.Get()
+										a.ensureFolderTree()
+										sf := a.sidebarSearchFilter()
+										list := a.folderChildren[parentID]
+										ids := make([]string, 0, len(list))
+										for _, f := range list {
+											if sf != "" && !a.folderBranchMatches(f.ID, sf) {
+												continue
+											}
+											ids = append(ids, f.ID)
+										}
+										return ids
+									}, func(id string) string { return id }, func(fid string) {
+										gui.Column().Key("folder-node-"+fid).
+											Style(
+												s.Width(s.Fill), s.Gap(2),
+												gui.Animate(&gui.Transition{Animation: springSnappy, Position: true}),
+											).
+											Children(func() {
+												a.arcNavRowReactive(navRowSpec{
+													id:    "folder:" + fid,
+													icon:  iconFolder,
+													depth: depth,
+													label: func() string {
+														a.navRev.Get()
+														if f, ok := a.folderByID[fid]; ok {
+															return f.Name
+														}
+														return ""
+													},
+													count: func() int {
+														a.navRev.Get()
+														return a.folderDisplayCount(fid)
+													},
+													tint: func() (s.Color, bool) {
+														a.navRev.Get()
+														return a.effectiveFolderColor(fid)
+													},
+													hasChildren: func() bool {
+														a.navRev.Get()
+														a.ensureFolderTree()
+														return len(a.folderChildren[fid]) > 0
+													},
+													expanded: func() bool {
+														a.navRev.Get()
+														return a.expandedFolders[fid] || a.sidebarSearchFilter() != ""
+													},
+													onToggleExpand: func() { a.toggleFolderExpand(fid) },
+													menu: func(m *gui.Menu) {
+														if f, ok := a.folderByID[fid]; ok {
+															a.buildFolderContextMenu(m, f)
+														}
+													},
+													onDrop: func(ids []string) { a.batchApplyFolder(ids, fid) },
+												})
+
+												gui.Show(func() bool {
+													a.navRev.Get()
+													a.ensureFolderTree()
+													return len(a.folderChildren[fid]) > 0 && (a.expandedFolders[fid] || a.sidebarSearchFilter() != "")
+												}, func() {
+													lineX := float32(depth*18) + 18
+													chCol := gui.Column().Key("folder-ch-"+fid).
+														Style(
+															s.Width(s.Fill), s.Gap(2),
+															s.Enter(s.Y(-6), s.Opacity(0)),
+															gui.Animate(&gui.Transition{Animation: springSnappy, Opacity: true, Pose: true}),
+														).
+														Draw(func(p *gui.Painter, r gui.Rect) {
+															if r.H > 6 {
+																p.Fill(gui.Rect{X: r.X + lineX, Y: r.Y + 2, W: 1, H: r.H - 6}, guideCol, 0.5)
+															}
+														})
+													chCol.Children(func() {
+														renderFolderFor(fid, depth+1)
+													})
+												})
+											})
+									})
+								}
+								gui.Column().Key("sb-folders-list").Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+									renderFolderFor("", 0)
 								})
-						}
+							} else {
+								var renderTagFor func(parentID string, depth int)
+								renderTagFor = func(parentID string, depth int) {
+									gui.For(func() []string {
+										a.navRev.Get()
+										a.ensureTagTree()
+										sf := a.sidebarSearchFilter()
+										list := a.tagChildren[parentID]
+										ids := make([]string, 0, len(list))
+										for _, tg := range list {
+											if sf != "" && !a.tagBranchMatches(tg.ID, sf) {
+												continue
+											}
+											ids = append(ids, tg.ID)
+										}
+										return ids
+									}, func(id string) string { return id }, func(tagID string) {
+										gui.Column().Key("tag-node-"+tagID).
+											Style(
+												s.Width(s.Fill), s.Gap(2),
+												gui.Animate(&gui.Transition{Animation: springSnappy, Position: true}),
+											).
+											Children(func() {
+												a.arcNavRowReactive(navRowSpec{
+													id:    "tag:" + tagID,
+													icon:  iconTag,
+													depth: depth,
+													label: func() string {
+														a.navRev.Get()
+														if tg, ok := a.tagByID[tagID]; ok {
+															return tg.Name
+														}
+														return ""
+													},
+													count: func() int {
+														a.navRev.Get()
+														return a.tagDisplayCount(tagID)
+													},
+													tint: func() (s.Color, bool) {
+														a.navRev.Get()
+														return a.effectiveTagColor(tagID)
+													},
+													hasChildren: func() bool {
+														a.navRev.Get()
+														a.ensureTagTree()
+														return len(a.tagChildren[tagID]) > 0
+													},
+													expanded: func() bool {
+														a.navRev.Get()
+														return a.expandedTags[tagID] || a.sidebarSearchFilter() != ""
+													},
+													onToggleExpand: func() { a.toggleTagExpand(tagID); a.bumpNav() },
+													menu: func(m *gui.Menu) {
+														if tg, ok := a.tagByID[tagID]; ok {
+															a.buildTagContextMenu(m, tg)
+														}
+													},
+													onDrop: func(ids []string) { a.batchApplyTag(ids, tagID) },
+												})
+
+												gui.Show(func() bool {
+													a.navRev.Get()
+													a.ensureTagTree()
+													return len(a.tagChildren[tagID]) > 0 && (a.expandedTags[tagID] || a.sidebarSearchFilter() != "")
+												}, func() {
+													lineX := float32(depth*18) + 18
+													chCol := gui.Column().Key("tag-ch-"+tagID).
+														Style(
+															s.Width(s.Fill), s.Gap(2),
+															s.Enter(s.Y(-6), s.Opacity(0)),
+															gui.Animate(&gui.Transition{Animation: springSnappy, Opacity: true, Pose: true}),
+														).
+														Draw(func(p *gui.Painter, r gui.Rect) {
+															if r.H > 6 {
+																p.Fill(gui.Rect{X: r.X + lineX, Y: r.Y + 2, W: 1, H: r.H - 6}, guideCol, 0.5)
+															}
+														})
+													chCol.Children(func() {
+														renderTagFor(tagID, depth+1)
+													})
+												})
+											})
+									})
+								}
+								gui.Column().Key("sb-tags-list").Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+									renderTagFor("", 0)
+								})
+							}
+						})
 					})
-					attachGlidingPill(track, activeBtn, hasActive, radiusControl, a.pal.pillActive, a.pal.shadowResting)
 				})
+			})
 
-				// Live Cloud Sync Progress Bar (shown only while syncing).
-				a.sidebarSyncBar(c)
+			// Live Cloud Sync Progress Bar (shown only while syncing).
+			gui.Dynamic(func() {
+				a.toastRev.Get()
+				a.navRev.Get()
+				a.sidebarSyncBar()
+			})
 
-				// Pinned bottom-left Folders / Tags switcher right above the footer
-				// (above Account/Settings on Windows/Linux, above Logo on macOS).
-				gui.Box(c.Key("sb-browse-footer-bar")).
-					FillWidth().
-					Padding(8, 10, 4, 10).
-					BorderWidth(1, 0, 0, 0).
-					BorderColor(a.chromeHairline()).
-					Children(func() {
-						segTrack := gui.Row(c.Key("sb-browse-seg")).
-							FillWidth().
-							Padding(3).
-							Gap(2).
-							Radius(radiusControl).
-							Background(a.pal.surfaceMuted).
-							AlignItems(gui.Center)
-						var activeSeg gui.Element
-						var hasActiveSeg bool
-						segTrack.Children(func() {
+			// Pinned bottom-left Folders / Tags switcher right above the footer.
+			// Keep segTrack permanently mounted so glidingPillBg smoothly morphs horizontally.
+			gui.Box().Key("sb-browse-footer-bar").
+				Style(s.Width(s.Fill), s.Padding(8, 10, 4, 10), s.BorderColor(a.chromeHairline()), s.BorderWidth(1, 0, 0, 0)).
+				Children(func() {
+					segTrack := gui.Row().Key("sb-browse-seg").
+						Style(s.Width(s.Fill), s.Padding(3), s.Gap(2), s.Radius(radiusControl), s.Background(a.pal.surfaceMuted), s.Align(s.Center))
+					segTrack.Children(func() {
+						gui.Dynamic(func() {
+							a.navRev.Get()
+							browseMode := a.effectiveBrowseMode()
 							modeBtn := func(key, mode string, icon *gui.SVG, label string) {
 								active := browseMode == mode
-								btn := gui.ButtonBase(c.Key(key)).
-									Grow(1).
-									Padding(5, 8).
-									Gap(5).
-									Radius(radiusControl - 3).
-									Center().
+								fg := a.pal.inkMuted
+								if active {
+									fg = a.pal.ink
+								}
+								btn := gui.ButtonBase().Key(key).
+									Style(
+										s.Grow(1), s.Padding(5, 8), s.Gap(5), s.Radius(radiusControl-3), s.Align(s.Center), s.Justify(s.Center),
+										s.TextColor(fg),
+										s.Hover(s.TextColor(a.pal.ink)),
+										gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+									).
 									OnClick(func() {
 										a.setSidebarBrowseMode(mode)
 									})
-								fg := a.pal.inkMuted
-								if active || btn.Hovered() {
-									fg = a.pal.ink
-								}
-								btn.TextColor(btn.AnimateColor("mfg", fg, animFast)).
-									Children(func() {
-										gui.Icon(c, icon).Size(13, 13)
-										gui.Text(c, label).FontSize(12).Bold().SingleLine()
-									})
-								if active {
-									activeSeg = btn
-									hasActiveSeg = true
-								}
+								btn.Children(func() {
+									if active {
+										glidingPillBg("sb-browse-seg", radiusControl-3, a.pal.pillActive, a.pal.shadowResting)
+									}
+									gui.Icon(icon).Style(s.Width(13), s.Height(13))
+									gui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true))
+								})
 							}
 							modeBtn("sb-mode-folders", "folders", iconFolder, a.t("shell.browseByFolders"))
 							modeBtn("sb-mode-tags", "tags", iconTag, a.t("shell.browseByTags"))
 						})
-						attachGlidingPill(segTrack, activeSeg, hasActiveSeg, radiusControl-3, a.pal.pillActive, a.pal.shadowResting)
 					})
+				})
 
-				// Sidebar bottom footer:
-				// - macOS: Raglex brand logo (bottom-left) + Collapse Sidebar (bottom-right)
-				// - Windows/Linux: Account, Settings, Help (bottom-left) + Collapse Sidebar (bottom-right)
-				if useMacChrome {
-					gui.Row(c).
-						Height(44).
-						Padding(0, 10, 0, 14).
-						Gap(8).
-						AlignItems(gui.Center).
-						BorderWidth(1, 0, 0, 0).
-						BorderColor(a.chromeHairline()).
-						Children(func() {
-							if bm := a.brandLogo(); bm != nil {
-								gui.Image(c, bm).Size(20, 20).Fit(gui.Contain)
-							}
-							gui.Text(c, a.libraryTitle()).Bold().FontSize(13).TextColor(a.pal.ink).Grow(1).SingleLine()
-							if a.sidebarOpen {
-								a.iconButton(c, "sb-collapse-btn", iconPanelLeft, a.sidebarToggleTooltip(), false).OnClick(func() {
-									a.sidebarOpen = false
-								})
-							}
+			// Sidebar bottom footer.
+			if useMacChrome {
+				gui.Row().
+					Style(s.Height(44), s.Padding(0, 10, 0, 14), s.Gap(8), s.Align(s.Center), s.BorderColor(a.chromeHairline()), s.BorderWidth(1, 0, 0, 0)).
+					Children(func() {
+						if bm := a.brandLogo(); bm != nil {
+							gui.Image(bm).Fit(gui.Contain).Style(s.Width(20), s.Height(20))
+						}
+						gui.Text(a.libraryTitle()).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(a.pal.ink), s.Grow(1), s.SingleLine(true))
+						gui.Show(func() bool {
+							a.uiRev.Get()
+							return a.sidebarOpen
+						}, func() {
+							a.iconButton("sb-collapse-btn", iconPanelLeft, a.sidebarToggleTooltip(), false).OnClick(func() {
+								a.sidebarOpen = false
+								a.bumpUI()
+							})
 						})
-				} else {
-					gui.Row(c).
-						Height(44).
-						Padding(0, 10).
-						Gap(4).
-						AlignItems(gui.Center).
+					})
+			} else {
+				gui.Dynamic(func() {
+					a.modalRev.Get()
+					a.settingsRev.Get()
+					gui.Row().
+						Style(s.Height(44), s.Padding(0, 10), s.Gap(4), s.Align(s.Center)).
 						Children(func() {
 							acctTip := a.t("account.openSidebar")
 							if a.accountEmail != "" {
 								acctTip = a.accountEmail
 							}
-							a.iconButton(c, "sb-account", iconUser, acctTip, a.settingsOpen && a.settingsTab == settingsTabAccount).OnClick(func() {
+							a.iconButton("sb-account", iconUser, acctTip, a.settingsOpen && a.settingsTab == settingsTabAccount).OnClick(func() {
 								a.openSettings(settingsTabAccount)
 							})
-							a.iconButton(c, "sb-settings", iconSettings, a.settingsOpenTooltip(), a.settingsOpen && a.settingsTab != settingsTabAccount).OnClick(func() {
+							a.iconButton("sb-settings", iconSettings, a.settingsOpenTooltip(), a.settingsOpen && a.settingsTab != settingsTabAccount).OnClick(func() {
 								a.openSettings(a.settingsTab)
 							})
-							a.iconButton(c, "sb-help-guide", iconHelp, a.t("onboarding.open"), a.onboardingOpen).OnClick(func() {
+							a.iconButton("sb-help-guide", iconHelp, a.t("onboarding.open"), a.onboardingOpen).OnClick(func() {
 								a.openOnboarding()
 							})
-							gui.Spacer(c)
-							if a.sidebarOpen {
-								a.iconButton(c, "sb-collapse-btn", iconPanelLeft, a.sidebarToggleTooltip(), false).OnClick(func() {
+							gui.Spacer()
+							gui.Show(func() bool {
+								a.uiRev.Get()
+								return a.sidebarOpen
+							}, func() {
+								a.iconButton("sb-collapse-btn", iconPanelLeft, a.sidebarToggleTooltip(), false).OnClick(func() {
 									a.sidebarOpen = false
+									a.bumpUI()
 								})
-							}
+							})
 						})
-				}
-			})
+				})
+			}
+		})
 }
 
 // sidebarSyncBar renders a sleek live sync progress strip pinned right above
-// the sidebar footer/settings bar whenever Cloud Sync is active, so users can
-// close Preferences and still monitor upload/download progress at a glance.
-func (a *App) sidebarSyncBar(c *gui.Context) {
+// the sidebar footer/settings bar whenever Cloud Sync is active.
+func (a *App) sidebarSyncBar() {
 	if !a.syncBusy || a.syncHidden {
 		return
 	}
@@ -1150,72 +1450,64 @@ func (a *App) sidebarSyncBar(c *gui.Context) {
 		countText = fmt.Sprintf("%d / %d", a.syncDone, a.syncTotal)
 	}
 
-	wrap := gui.ButtonBase(c.Key("sb-sync-bar")).
-		FillWidth().
-		Padding(9, 12).
-		BorderWidth(1, 0, 0, 0).
-		BorderColor(a.chromeHairline()).
+	gui.ButtonBase().Key("sb-sync-bar").
+		Style(
+			s.Width(s.Fill), s.Padding(9, 12), s.BorderColor(a.chromeHairline()), s.BorderWidth(1, 0, 0, 0),
+			s.Background(a.pal.surface),
+			s.Hover(s.Background(a.pal.surfaceMuted)),
+			s.Enter(s.Y(6), s.Opacity(0)),
+			s.Exit(s.Y(6), s.Opacity(0)),
+			gui.Animate(&gui.Transition{Animation: springSmooth, Colors: true, Opacity: true, Pose: true}),
+		).
 		Label(a.t("sync.sidebarTip")).
 		Tooltip(a.t("sync.sidebarTip")).
-		Transition(gui.ElementTransition{
-			Animation: &springSmooth,
-			Enter:     &gui.Motion{Y: 6, Opacity: 0},
-			Exit:      &gui.Motion{Y: 6, Opacity: 0},
-		}).
 		OnClick(func() {
 			a.openSettings(settingsTabAccount)
-		})
-	bg := a.pal.surface
-	if wrap.Hovered() {
-		bg = a.pal.surfaceMuted
-	}
-	animPct := wrap.AnimateTo("sb-sync-pct", targetPct, animFast)
-	wrap.Background(wrap.AnimateColor("sb-sync-bg", bg, animFast)).
+		}).
 		Children(func() {
-			gui.Column(c).FillWidth().Gap(6).Children(func() {
-				gui.Row(c).FillWidth().Gap(6).AlignItems(gui.Center).Children(func() {
-					gui.Spinner(c)
-					gui.Text(c, stageLabel).FontSize(11).Bold().TextColor(a.pal.ink).Grow(1).SingleLine()
+			gui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+				gui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+					gui.Spinner()
+					gui.Text(stageLabel).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.ink), s.Grow(1), s.SingleLine(true))
 					if countText != "" {
-						gui.Text(c, countText).FontSize(10).Bold().TextColor(a.pal.inkMuted).SingleLine()
+						gui.Text(countText).Style(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
 					}
 				})
-				gui.Box(c.Key("sb-sync-track")).
-					FillWidth().
-					Height(4).
-					Radius(2).
-					Clip().
-					Background(a.pal.surfaceActive).
+				gui.Box().Key("sb-sync-track").
+					Style(s.Width(s.Fill), s.Height(4), s.Radius(2), s.Overflow(s.Clip), s.Background(a.pal.surfaceActive)).
 					Children(func() {
-						gui.Box(c.Key("sb-sync-fill")).
-							WidthPercent(animPct).
-							FillHeight().
-							Radius(2).
-							Background(a.pal.controlOn)
+						gui.Box().Key("sb-sync-fill").
+							Style(
+								s.Width(s.Percent(targetPct)), s.Height(s.Fill), s.Radius(2), s.Background(a.pal.controlOn),
+								gui.Animate(&gui.Transition{Animation: animFast, Width: true}),
+							)
 					})
 				if a.syncCurrent != "" {
-					gui.Text(c, a.syncCurrent).FontSize(10).TextColor(a.pal.inkMuted).SingleLine()
+					gui.Text(a.syncCurrent).Style(s.FontSize(10), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
 				}
 			})
 		})
 }
 
-func (a *App) miniHeaderButton(c *gui.Context, key string, icon *gui.SVG, tip string, active bool) gui.Element {
-	btn := gui.ButtonBase(c.Key(key)).Size(22, 22).Center().Radius(6).Label(tip).Tooltip(tip)
-	bg := gui.Transparent
+func (a *App) miniHeaderButton(key string, icon *gui.SVG, tip string, active bool) gui.Element {
+	bg := s.Transparent
 	fg := a.pal.inkMuted
 	if active {
 		bg = a.pal.surfaceMuted
 		fg = a.pal.ink
-	} else if btn.Hovered() || btn.Pressed() {
-		bg = a.pal.surfaceMuted
-		fg = a.pal.ink
 	}
-	btn.Background(btn.AnimateColor("bg", bg, animFast)).
-		TextColor(btn.AnimateColor("fg", fg, animFast)).
-		Children(func() {
-			gui.Icon(c, icon).Size(13, 13)
-		})
+	btn := gui.ButtonBase().Key(key).
+		Style(
+			s.Width(22), s.Height(22), s.Align(s.Center), s.Justify(s.Center), s.Radius(6),
+			s.Background(bg), s.TextColor(fg),
+			s.Hover(s.Background(a.pal.surfaceMuted), s.TextColor(a.pal.ink)),
+			s.Pressed(s.Background(a.pal.surfaceMuted), s.TextColor(a.pal.ink)),
+			gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+		).
+		Label(tip).Tooltip(tip)
+	btn.Children(func() {
+		gui.Icon(icon).Style(s.Width(13), s.Height(13))
+	})
 	return btn
 }
 
@@ -1235,318 +1527,354 @@ func (a *App) deleteTagPrompt(id string) {
 }
 
 // workspaceBar is the responsive seamless edge-to-edge Library top bar:
-// fuses cleanly with the window edge (no floating card gap or outer corner radius)
-// and includes the Global Display Options Popover & Web URL import.
-func (a *App) workspaceBar(c *gui.Context) {
+// fuses cleanly with the window edge and includes the Global Display Options Popover & Web URL import.
+func (a *App) workspaceBar() {
 	if a.focusMode {
 		return
 	}
-	bar := gui.Row(c.Key("floating-navbar")).
-		Height(48).
-		FillWidth().
-		Padding(0, 10, 0, 14).
-		Gap(6).
-		Clip().
-		AlignItems(gui.Center).
-		Background(a.pal.surface).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(a.chromeHairline())
+	bar := gui.Row().Key("floating-navbar").
+		Style(s.Height(48), s.Width(s.Fill), s.Padding(0, 10, 0, 14), s.Gap(6), s.Overflow(s.Clip), s.Align(s.Center), s.Background(a.pal.surface), s.BorderColor(a.chromeHairline()), s.BorderWidth(0, 0, 1, 0))
 
-	barW := bar.LayoutBounds().W
-	compact := barW > 0 && barW < 920
-	tight := barW > 0 && barW < 740
+	displayOpenSig := a.wireBool(&a.displayPopoverOpen)
+	cardSizeSig := a.wireFloat64(&a.cardSize)
 
-	titleMaxW := float32(200)
-	if tight {
-		titleMaxW = 110
-	} else if compact {
-		titleMaxW = 150
-	}
-
+	barSize := bar.Size()
+	sizeTierMemo := gui.NewMemo(func() int {
+		barW := barSize.Get().Width
+		if barW > 0 && barW < 740 {
+			return 2
+		}
+		if barW > 0 && barW < 920 {
+			return 1
+		}
+		return 0
+	})
 	bar.Children(func() {
-		if !a.sidebarOpen && a.macTrafficLightSpacer(c) {
-			gui.Box(c).Width(1).Height(18).Background(a.pal.surfaceMuted)
-		}
-		gui.Row(c).Gap(8).FillHeight().AlignItems(gui.Center).DragWindow().Children(func() {
-			gui.Text(c, a.currentViewTitle()).Bold().FontSize(14).SingleLine().MaxWidth(titleMaxW)
-			if !tight && a.showSidebarCounts {
-				a.pillBadge(c, fmt.Sprintf(a.t("common.itemsCount"), len(a.assets)), a.pal.inkSecondary, a.pal.surfaceMuted)
+		gui.Dynamic(func() {
+			a.libRev.Get()
+			a.navRev.Get()
+			tier := sizeTierMemo.Get()
+			compact := tier >= 1
+			tight := tier >= 2
+
+			titleMaxW := float32(200)
+			if tight {
+				titleMaxW = 110
+			} else if compact {
+				titleMaxW = 150
 			}
-		})
 
-		gui.Box(c).Grow(1).FillHeight().DragWindow()
-
-		if a.folderID != "" {
-			if compact {
-				a.iconButton(c, "top-share-folder", iconShare, a.t("folder.share"), false).OnClick(func() {
-					a.openShareFolder(a.folderID)
-				})
-			} else {
-				a.toolButton(c, "top-share-folder", iconShare, a.t("share.send"), false).OnClick(func() {
-					a.openShareFolder(a.folderID)
-				})
+			if !a.sidebarOpen && a.macTrafficLightSpacer() {
+				gui.Box().Style(s.Width(1), s.Height(18), s.Background(a.pal.surfaceMuted))
 			}
-		}
-
-		filterActive := a.filterBarOpen || a.kindFilter != 0 || a.minRating != 0
-		if compact {
-			a.iconButton(c, "top-filter", iconFilter, a.t("library.filter"), filterActive).OnClick(func() {
-				a.filterBarOpen = !a.filterBarOpen
-			})
-		} else {
-			filterLabel := a.t("library.filter")
-			if a.kindFilter != 0 || a.minRating != 0 {
-				filterLabel = filterLabel + " ·"
-			}
-			a.toolButton(c, "top-filter", iconFilter, filterLabel, filterActive).OnClick(func() {
-				a.filterBarOpen = !a.filterBarOpen
-			})
-		}
-
-		layoutIcon := iconLayoutBento
-		switch a.layoutMode {
-		case layoutMasonry:
-			layoutIcon = iconLayoutMasonry
-		case layoutGrid:
-			layoutIcon = iconLibrary
-		}
-		layoutBtn := gui.ButtonBase(c.Key("top-layout")).
-			Radius(radiusControl).
-			AlignItems(gui.Center).
-			Label(a.t("library.layout")).
-			Tooltip(a.t("library.layout")).
-			OnClick(func() {
-				a.displayPopoverOpen = !a.displayPopoverOpen
-			})
-		if compact {
-			layoutBtn.Size(32, 32).Center().Radius(radiusPill)
-		} else {
-			layoutBtn.Padding(6, 10).Gap(5)
-		}
-		lbg := gui.Transparent
-		lfg := a.pal.inkSecondary
-		if a.displayPopoverOpen || layoutBtn.Pressed() {
-			lbg = a.pal.surfaceActive
-			lfg = a.pal.ink
-		} else if layoutBtn.Hovered() {
-			lbg = a.pal.surfaceMuted
-			lfg = a.pal.ink
-		}
-		layoutBtn.Background(layoutBtn.AnimateColor("bg", lbg, animFast)).
-			TextColor(layoutBtn.AnimateColor("fg", lfg, animFast)).
-			Children(func() {
-				gui.Icon(c, layoutIcon).Size(14, 14)
-				if !compact {
-					gui.Text(c, a.t("library.layout")).FontSize(12).Bold().SingleLine()
+			gui.Row().Style(s.Gap(8), s.Height(s.Fill), s.Align(s.Center)).DragWindow().Children(func() {
+				gui.Text(a.currentViewTitle()).Style(s.FontWeight(s.Bold), s.FontSize(14), s.SingleLine(true), s.MaxWidth(titleMaxW))
+				if !tight && a.showSidebarCounts {
+					a.pillBadge(fmt.Sprintf(a.t("common.itemsCount"), len(a.assets)), a.pal.inkSecondary, a.pal.surfaceMuted)
 				}
 			})
 
-		// Global View Display Options Popover (Layout, Thumb Bg, Show Titles/Ext/Rating, Grayscale, Glass, Panels).
-		gui.PopoverBase(c.Key("view-display-popover"), layoutBtn, &a.displayPopoverOpen, func(p gui.Element) {
-			p.AttachTo(layoutBtn, gui.AnchorBottomRight, gui.AnchorTopRight).
-				Margin(6, 0, 0, 0).
-				Width(284).
-				Padding(14).
-				Radius(radiusPanel).
-				Background(a.popoverSurface()).
-				Border(1, a.chromeHairline()).
-				Shadow(0, 14, 34, 0, a.pal.shadowFloating).
-				Transition(gui.ElementTransition{
-					Animation: &springSnappy,
-					Enter:     &gui.Motion{Y: -6, Opacity: 0},
-					Exit:      &gui.Motion{Y: -6, Opacity: 0},
-				}).
-				Children(func() {
-					gui.Column(c).FillWidth().Gap(10).Children(func() {
-						// 1. Layout Mode selector.
-						a.sectionLabel(c, a.t("view.layoutMode"))
-						gui.Row(c).FillWidth().Gap(4).Children(func() {
-							modes := []struct {
-								id    string
-								icon  *gui.SVG
-								label string
-							}{
-								{layoutBento, iconLayoutBento, a.t("library.layout.bento")},
-								{layoutMasonry, iconLayoutMasonry, a.t("library.layout.masonry")},
-								{layoutGrid, iconLibrary, a.t("library.layout.grid")},
-							}
-							for _, m := range modes {
-								md := m
-								active := a.layoutMode == md.id
-								a.toolButton(c, "disp-lay-"+md.id, md.icon, md.label, active).
-									Grow(1).
-									Padding(6, 6).
-									Center().
-									OnClick(func() {
-										a.setLayoutMode(md.id)
-										a.displayPopoverOpen = false
-									})
-							}
-						})
+			gui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
 
-						// 2. Thumbnail Background switcher (None / Black / Gray / White / Checker).
-						gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
-						a.sectionLabel(c, a.t("view.thumbBg"))
-						gui.Row(c).FillWidth().Gap(5).Children(func() {
-							bgs := []struct {
-								id    string
-								label string
-								col   gui.Color
-							}{
-								{"", a.t("view.thumbBgNone"), gui.Transparent},
-								{"black", a.t("view.thumbBgBlack"), gui.Hex("#09090B")},
-								{"gray", a.t("view.thumbBgGray"), gui.Hex("#6B7280")},
-								{"white", a.t("view.thumbBgWhite"), gui.Hex("#F4F4F5")},
-								{"checker", a.t("view.thumbBgChecker"), gui.Transparent},
-							}
-							for _, bgOpt := range bgs {
-								opt := bgOpt
-								active := a.thumbBg == opt.id
-								b := gui.ButtonBase(c.Key("disp-bg-"+opt.id)).
-									Grow(1).
-									Padding(5, 4).
-									Gap(4).
-									Radius(radiusControl - 2).
-									Center().
-									Label(opt.label).
-									Tooltip(opt.label).
-									OnClick(func() { a.setThumbBg(opt.id) })
-								bbg := a.pal.surface
-								bfg := a.pal.inkSecondary
-								if active {
-									bbg = a.pal.controlOn
-									bfg = a.pal.controlGlyph
-								} else if b.Hovered() {
-									bbg = a.pal.surfaceMuted
-									bfg = a.pal.ink
+			if a.folderID != "" {
+				if compact {
+					a.iconButton("top-share-folder", iconShare, a.t("folder.share"), false).OnClick(func() {
+						a.openShareFolder(a.folderID)
+					})
+				} else {
+					a.toolButton("top-share-folder", iconShare, a.t("share.send"), false).OnClick(func() {
+						a.openShareFolder(a.folderID)
+					})
+				}
+			}
+
+			filterActive := a.filterBarOpen || a.kindFilter != 0 || a.minRating != 0
+			if compact {
+				a.iconButton("top-filter", iconFilter, a.t("library.filter"), filterActive).OnClick(func() {
+					a.filterBarOpen = !a.filterBarOpen
+					a.bumpLib()
+				})
+			} else {
+				filterLabel := a.t("library.filter")
+				if a.kindFilter != 0 || a.minRating != 0 {
+					filterLabel = filterLabel + " ·"
+				}
+				a.toolButton("top-filter", iconFilter, filterLabel, filterActive).OnClick(func() {
+					a.filterBarOpen = !a.filterBarOpen
+					a.bumpLib()
+				})
+			}
+
+			layoutIcon := iconLayoutBento
+			switch a.layoutMode {
+			case layoutMasonry:
+				layoutIcon = iconLayoutMasonry
+			case layoutGrid:
+				layoutIcon = iconLibrary
+			}
+			layoutAttrs := []s.Attr{
+				s.Align(s.Center),
+				s.Background(func() s.Color {
+					if displayOpenSig.Get() {
+						return a.pal.surfaceActive
+					}
+					return s.Transparent
+				}),
+				s.TextColor(func() s.Color {
+					if displayOpenSig.Get() {
+						return a.pal.ink
+					}
+					return a.pal.inkSecondary
+				}),
+				s.Hover(s.Background(a.pal.surfaceMuted), s.TextColor(a.pal.ink)),
+				s.Pressed(s.Background(a.pal.surfaceActive), s.TextColor(a.pal.ink)),
+				gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+			}
+			if compact {
+				layoutAttrs = append(layoutAttrs, s.Width(32), s.Height(32), s.Justify(s.Center), s.Radius(radiusPill))
+			} else {
+				layoutAttrs = append(layoutAttrs, s.Padding(6, 10), s.Gap(5), s.Radius(radiusControl))
+			}
+			layoutBtn := gui.ButtonBase().Key("top-layout").
+				Style(layoutAttrs...).
+				Label(a.t("library.layout")).
+				Tooltip(a.t("library.layout")).
+				OnClick(func() {
+					a.displayPopoverOpen = !a.displayPopoverOpen
+					displayOpenSig.Set(a.displayPopoverOpen)
+				})
+			layoutBtn.Children(func() {
+				gui.Icon(layoutIcon).Style(s.Width(14), s.Height(14))
+				if !compact {
+					gui.Text(a.t("library.layout")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true))
+				}
+			})
+
+			// Global View Display Options Popover.
+			gui.PopoverBase(layoutBtn, displayOpenSig, func(p gui.Element) {
+				p.Style(
+					s.Width(284), s.Padding(14), s.Radius(radiusPanel),
+					s.Background(a.popoverSurface()),
+					s.BorderWidth(1), s.BorderColor(a.chromeHairline()),
+					s.Shadow(s.BoxShadow{X: 0, Y: 14, Blur: 34, Color: a.pal.shadowFloating}),
+					s.Enter(s.Y(-6), s.Opacity(0)),
+					s.Exit(s.Y(-6), s.Opacity(0)),
+					gui.Animate(&gui.Transition{Animation: springSnappy, Opacity: true, Pose: true}),
+				).Children(func() {
+					gui.Dynamic(func() {
+						a.libRev.Get()
+						a.modalRev.Get()
+						gui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+							// 1. Layout Mode selector.
+							a.sectionLabel(a.t("view.layoutMode"))
+							gui.Row().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+								modes := []struct {
+									id    string
+									icon  *gui.SVG
+									label string
+								}{
+									{layoutBento, iconLayoutBento, a.t("library.layout.bento")},
+									{layoutMasonry, iconLayoutMasonry, a.t("library.layout.masonry")},
+									{layoutGrid, iconLibrary, a.t("library.layout.grid")},
 								}
-								b.Background(bbg).TextColor(bfg).Children(func() {
-									sw := gui.Box(c).Size(12, 12).Radius(3).Clip().Border(1, a.chromeHairline())
-									if opt.id == "checker" {
-										sw.Draw(func(pt *gui.Painter, r gui.Rect) { a.paintCheckerboard(pt, r, 4) })
-									} else if opt.id == "" {
-										sw.Background(a.pal.surfaceMuted)
-									} else {
-										sw.Background(opt.col)
+								for _, m := range modes {
+									md := m
+									active := a.layoutMode == md.id
+									a.toolButton("disp-lay-"+md.id, md.icon, md.label, active).
+										Style(s.Grow(1), s.Padding(6, 6), s.Align(s.Center), s.Justify(s.Center)).
+										OnClick(func() {
+											a.setLayoutMode(md.id)
+											a.displayPopoverOpen = false
+											displayOpenSig.Set(false)
+											a.bumpLib()
+										})
+								}
+							})
+
+							// 2. Thumbnail Background switcher.
+							gui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.chromeHairline()))
+							a.sectionLabel(a.t("view.thumbBg"))
+							gui.Row().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+								bgs := []struct {
+									id    string
+									label string
+									col   s.Color
+								}{
+									{"", a.t("view.thumbBgNone"), s.Transparent},
+									{"black", a.t("view.thumbBgBlack"), s.Hex("#09090B")},
+									{"gray", a.t("view.thumbBgGray"), s.Hex("#6B7280")},
+									{"white", a.t("view.thumbBgWhite"), s.Hex("#F4F4F5")},
+									{"checker", a.t("view.thumbBgChecker"), s.Transparent},
+								}
+								for _, bgOpt := range bgs {
+									opt := bgOpt
+									active := a.thumbBg == opt.id
+									bbg := a.pal.surface
+									bfg := a.pal.inkSecondary
+									hoverBg := a.pal.surfaceMuted
+									hoverFg := a.pal.ink
+									if active {
+										bbg = a.pal.controlOn
+										bfg = a.pal.controlGlyph
+										hoverBg = bbg
+										hoverFg = bfg
 									}
-									gui.Text(c, opt.label).FontSize(11).Bold().SingleLine()
+									gui.ButtonBase().Key("disp-bg-"+opt.id).
+										Style(
+											s.Grow(1), s.Padding(5, 4), s.Gap(4), s.Radius(radiusControl-2),
+											s.Align(s.Center), s.Justify(s.Center),
+											s.Background(bbg), s.TextColor(bfg),
+											s.Hover(s.Background(hoverBg), s.TextColor(hoverFg)),
+										).
+										Label(opt.label).
+										Tooltip(opt.label).
+										OnClick(func() { a.setThumbBg(opt.id); a.bumpLib(); a.bumpModal() }).
+										Children(func() {
+											swAttrs := []s.Attr{s.Width(12), s.Height(12), s.Radius(3), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(a.chromeHairline())}
+											if opt.id == "" {
+												swAttrs = append(swAttrs, s.Background(a.pal.surfaceMuted))
+											} else if opt.id != "checker" {
+												swAttrs = append(swAttrs, s.Background(opt.col))
+											}
+											sw := gui.Box().Style(swAttrs...)
+											if opt.id == "checker" {
+												sw.Draw(func(pt *gui.Painter, r gui.Rect) { a.paintCheckerboard(pt, r, 4) })
+											}
+											gui.Text(opt.label).Style(s.FontSize(11), s.FontWeight(s.Bold), s.SingleLine(true))
+										})
+								}
+							})
+
+							// 3. Global Card Display Toggles.
+							gui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.chromeHairline()))
+							switchRow := func(key, lbl string, val *bool, onChange func()) {
+								gui.Row().Style(s.Width(s.Fill), s.Padding(2, 0), s.Align(s.Center)).Children(func() {
+									gui.Text(lbl).Style(s.FontSize(12), s.TextColor(a.pal.ink), s.Grow(1), s.SingleLine(true))
+									a.arcSwitch(key, val, onChange)
 								})
 							}
-						})
-
-						// 3. Global Card Display Toggles (Show Title, Ext, Rating, Grayscale, Panels).
-						gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
-						switchRow := func(key, lbl string, val *bool, onChange func()) {
-							gui.Row(c).FillWidth().Padding(2, 0).AlignItems(gui.Center).Children(func() {
-								gui.Text(c, lbl).FontSize(12).TextColor(a.pal.ink).Grow(1).SingleLine()
-								a.arcSwitch(c, key, val, onChange)
+							switchRow("disp-sw-title", a.t("view.showTitle"), &a.showCardCaption, func() {
+								a.layoutGen++
+								a.syncConfigFromState()
+								a.bumpLib()
 							})
-						}
-						switchRow("disp-sw-title", a.t("view.showTitle"), &a.showCardCaption, func() {
-							a.layoutGen++
-							a.syncConfigFromState()
-						})
-						switchRow("disp-sw-ext", a.t("view.showExt"), &a.showCardExt, func() {
-							a.syncConfigFromState()
-						})
-						switchRow("disp-sw-rating", a.t("view.showRating"), &a.showCardRating, func() {
-							a.syncConfigFromState()
-						})
-						switchRow("disp-sw-counts", a.t("pref.sbCounts"), &a.showSidebarCounts, func() {
-							a.syncConfigFromState()
-						})
-						switchRow("disp-sw-gray", a.t("view.grayscale"), &a.grayscalePreview, func() {
-							a.syncConfigFromState()
-						})
-						switchRow("disp-sw-glass", a.t("view.glassMode"), &a.glassMode, func() {
-							a.syncWindowVibrancy()
-							a.syncConfigFromState()
-						})
-						gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
-						switchRow("disp-sw-sb", a.t("view.showSidebar"), &a.sidebarOpen, nil)
-						switchRow("disp-sw-insp", a.t("view.showInspector"), &a.inspectorOpen, nil)
-						focusVal := a.focusMode
-						focusTitle := a.t("view.focusMode")
-						if sc := a.shortcutLabel("focus_mode"); sc != "" {
-							focusTitle = fmt.Sprintf("%s (%s)", focusTitle, sc)
-						}
-						switchRow("disp-sw-focus", focusTitle, &focusVal, func() {
-							a.toggleFocusMode()
+							switchRow("disp-sw-ext", a.t("view.showExt"), &a.showCardExt, func() {
+								a.syncConfigFromState()
+								a.bumpLib()
+							})
+							switchRow("disp-sw-rating", a.t("view.showRating"), &a.showCardRating, func() {
+								a.syncConfigFromState()
+								a.bumpLib()
+							})
+							switchRow("disp-sw-counts", a.t("pref.sbCounts"), &a.showSidebarCounts, func() {
+								a.syncConfigFromState()
+								a.bumpUI()
+							})
+							switchRow("disp-sw-gray", a.t("view.grayscale"), &a.grayscalePreview, func() {
+								a.syncConfigFromState()
+								a.bumpLib()
+							})
+							switchRow("disp-sw-glass", a.t("view.glassMode"), &a.glassMode, func() {
+								a.syncWindowVibrancy()
+								a.syncConfigFromState()
+								a.bumpTheme()
+							})
+							gui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.chromeHairline()))
+							switchRow("disp-sw-sb", a.t("view.showSidebar"), &a.sidebarOpen, func() { a.bumpUI() })
+							switchRow("disp-sw-insp", a.t("view.showInspector"), &a.inspectorOpen, func() { a.bumpUI() })
+							focusVal := a.focusMode
+							focusTitle := a.t("view.focusMode")
+							if sc := a.shortcutLabel("focus_mode"); sc != "" {
+								focusTitle = fmt.Sprintf("%s (%s)", focusTitle, sc)
+							}
+							switchRow("disp-sw-focus", focusTitle, &focusVal, func() {
+								a.toggleFocusMode()
+							})
 						})
 					})
 				})
-		})
+			}, gui.Placement{Side: gui.SideBottom, Align: s.End, Offset: 6})
 
-		gui.PopoverMenuButton(c.Key("top-sort"), a.t("library.sort"), func(m *gui.Menu) {
-			opts := []struct {
-				id    int
-				label string
-			}{
-				{sortNewest, a.t("library.sortNewest")},
-				{sortOldest, a.t("library.sortOldest")},
-				{sortName, a.t("library.sortName")},
-				{sortRating, a.t("library.sortRating")},
-			}
-			for _, o := range opts {
-				opt := o
-				if a.menuRadio(m, opt.label, a.sortBy == opt.id).Chosen() {
-					a.sortBy = opt.id
-					a.applyFilters()
-					a.syncConfigFromState()
+			gui.PopoverMenuButton(a.t("library.sort"), func(m *gui.Menu) {
+				a.styleMenu(m)
+				opts := []struct {
+					id    int
+					label string
+				}{
+					{sortNewest, a.t("library.sortNewest")},
+					{sortOldest, a.t("library.sortOldest")},
+					{sortName, a.t("library.sortName")},
+					{sortRating, a.t("library.sortRating")},
 				}
-			}
-		}, a.popoverMenuBtnOpts())
+				for _, o := range opts {
+					opt := o
+					a.menuRadio(m, opt.label, a.sortBy == opt.id).OnClick(func() {
+						a.sortBy = opt.id
+						a.applyFilters()
+						a.syncConfigFromState()
+					})
+				}
+			}, a.popoverMenuBtnOpts()).Key("top-sort")
 
-		gui.PopoverMenuButton(c.Key("top-import"), "+ "+a.t("library.import"), func(m *gui.Menu) {
-			if a.menuItem(m, iconImport, a.t("library.files"), a.shortcutLabel("import_files"), false).Chosen() {
-				a.startImport(false)
-			}
-			if a.menuItem(m, iconFolder, a.t("library.folder"), "", false).Chosen() {
-				a.startImport(true)
-			}
-			watchLabel := a.t("watch.section")
-			if len(a.watchFolders) > 0 {
-				watchLabel = fmt.Sprintf("%s (%d)", watchLabel, len(a.watchFolders))
-			}
-			if a.menuItem(m, iconRefresh, watchLabel, "", false).Chosen() {
-				a.watchFoldersOpen = true
-			}
-			if a.isPluginEnabled("raglex.library-migrator") {
-				a.menuSub(m, iconImport, a.t("plugins.migrateMenu"), func(sm *gui.Menu) {
-					if a.menuItem(sm, iconFolder, a.t("plugins.migrateLibOpt"), "", false).Chosen() {
-						a.startMigrateExternalLibrary()
-					}
-					if a.menuItem(sm, iconImport, a.t("plugins.migratePackOpt"), "", false).Chosen() {
-						a.startMigrateExternalPack()
-					}
+			gui.PopoverMenuButton("+ "+a.t("library.import"), func(m *gui.Menu) {
+				a.styleMenu(m)
+				a.menuItem(m, iconImport, a.t("library.files"), a.shortcutLabel("import_files"), false).OnClick(func() {
+					a.startImport(false)
 				})
-			}
-			m.Separator()
-			if a.menuItem(m, iconLink, a.t("webimport.menu"), a.shortcutLabel("web_import"), false).Chosen() {
-				a.webImportOpen = true
-				a.webImportURL = ""
-			}
-			if a.menuItem(m, iconShare, a.t("account.receiveMenu"), "", false).Chosen() {
-				a.pairRecvOpen = true
-			}
-		}, a.popoverMenuBtnOpts())
-
-		a.iconButton(c, "top-multiselect", iconCheckSquare, a.t("batch.multiMode"), a.multiSelectMode || len(a.selectedIDs) > 1).OnClick(func() {
-			a.multiSelectMode = !a.multiSelectMode
-			if !a.multiSelectMode && len(a.selectedIDs) > 1 {
-				a.selectedIDs = map[string]bool{}
-			}
-		})
-
-		if !compact {
-			gui.Row(c).Gap(6).AlignItems(gui.Center).Children(func() {
-				gui.Icon(c, iconZoomIn).Size(13, 13).TextColor(a.pal.inkMuted)
-				gui.Slider(c.Key("card-zoom"), &a.cardSize, 128, 300).Width(64).OnChange(func() {
-					a.syncConfigFromState()
+				a.menuItem(m, iconFolder, a.t("library.folder"), "", false).OnClick(func() {
+					a.startImport(true)
 				})
+				watchLabel := a.t("watch.section")
+				if len(a.watchFolders) > 0 {
+					watchLabel = fmt.Sprintf("%s (%d)", watchLabel, len(a.watchFolders))
+				}
+				a.menuItem(m, iconRefresh, watchLabel, "", false).OnClick(func() {
+					a.watchFoldersOpen = true
+					a.bumpModal()
+				})
+				if a.isPluginEnabled("raglex.library-migrator") {
+					a.menuSub(m, iconImport, a.t("plugins.migrateMenu"), func(sm *gui.Menu) {
+						a.menuItem(sm, iconFolder, a.t("plugins.migrateLibOpt"), "", false).OnClick(func() {
+							a.startMigrateExternalLibrary()
+						})
+						a.menuItem(sm, iconImport, a.t("plugins.migratePackOpt"), "", false).OnClick(func() {
+							a.startMigrateExternalPack()
+						})
+					})
+				}
+				m.Separator()
+				a.menuItem(m, iconLink, a.t("webimport.menu"), a.shortcutLabel("web_import"), false).OnClick(func() {
+					a.webImportOpen = true
+					a.webImportURL = ""
+					a.bumpModal()
+				})
+				a.menuItem(m, iconShare, a.t("account.receiveMenu"), "", false).OnClick(func() {
+					a.pairRecvOpen = true
+					a.bumpModal()
+				})
+			}, a.popoverMenuBtnOpts()).Key("top-import")
+
+			a.iconButton("top-multiselect", iconCheckSquare, a.t("batch.multiMode"), a.multiSelectMode || len(a.selectedIDs) > 1).OnClick(func() {
+				a.multiSelectMode = !a.multiSelectMode
+				if !a.multiSelectMode && len(a.selectedIDs) > 1 {
+					a.selectedIDs = map[string]bool{}
+				}
+				a.bumpLib()
 			})
-		}
 
-		a.topRightChrome(c)
+			if !compact {
+				gui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					gui.Icon(iconZoomIn).Style(s.Width(13), s.Height(13), s.TextColor(a.pal.inkMuted))
+					gui.Slider(cardSizeSig, 128, 300).Key("card-zoom").Style(s.Width(64)).OnChange(func() {
+						a.cardSize = cardSizeSig.Peek()
+						a.syncConfigFromState()
+						a.bumpLib()
+						a.bumpProj()
+					})
+				})
+			}
+
+			a.topRightChrome()
+		})
 	})
 }

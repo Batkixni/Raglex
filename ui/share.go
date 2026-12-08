@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 
 	"raglex/internal/config"
@@ -30,7 +31,11 @@ func (a *App) startShare() {
 		Name: name,
 		OnPeers: func() {
 			if win != nil {
-				win.Invalidate()
+				win.Update(func() {
+					if !a.isClosed() {
+						a.bumpModal()
+					}
+				})
 			}
 		},
 		OnError: func(shareErr error) {
@@ -42,6 +47,7 @@ func (a *App) startShare() {
 					return
 				}
 				a.status = a.shareErrText(shareErr)
+				a.bumpModal()
 			})
 		},
 		Decide: a.decide,
@@ -81,6 +87,7 @@ func (a *App) openShareProject(projectID string) {
 	a.collabLastCode = ""
 	a.pubShareURL = ""
 	a.shareOpen = true
+	a.bumpModal()
 }
 
 // openShareFolder opens the Share modal targeting a Folder (and all nested subfolders).
@@ -102,6 +109,7 @@ func (a *App) openShareFolder(folderID string) {
 	a.collabLastCode = ""
 	a.pubShareURL = ""
 	a.shareOpen = true
+	a.bumpModal()
 }
 
 func (a *App) activeShareTarget() (kind, id, title string) {
@@ -125,338 +133,348 @@ func (a *App) activeShareTarget() (kind, id, title string) {
 	return "", "", ""
 }
 
-func (a *App) shareModal(c *gui.Context) {
-	if !a.shareOpen {
-		return
-	}
-	kind, targetID, targetTitle := a.activeShareTarget()
-	if targetID == "" {
-		return
-	}
-	t := c.Theme()
-	services := c.Services()
-	_, cloudTok := a.effectiveSyncEndpoint()
-	cloudSignedIn := cloudTok != ""
+func (a *App) shareModal() {
+	c := gui.Current()
+	a.styledDialog("share-modal", &a.shareOpen, 540, 0, func(_ gui.Element) {
+		gui.Dynamic(func() {
+			a.modalRev.Get()
+			a.themeRev.Get()
+			kind, targetID, targetTitle := a.activeShareTarget()
+			if targetID == "" {
+				return
+			}
 
-	a.styledDialog(c, "share-modal", &a.shareOpen, 540, 0, func(_ gui.Element) {
-		gui.Column(c).Padding(18, 18).Gap(4).Children(func() {
-			gui.Row(c).Padding(0, 6, 8, 6).Gap(10).AlignItems(gui.Center).Children(func() {
-				headerIcon := iconShare
-				if kind == "folder" {
-					headerIcon = iconFolder
-				}
-				gui.Icon(c, headerIcon).Size(17, 17).TextColor(a.pal.ink)
-				gui.Text(c, a.t("share.send")+" · "+targetTitle).FontSize(15).Bold().Grow(1).SingleLine()
-				a.iconButton(c, "share-close", iconX, a.t("common.close"), false).OnClick(func() {
-					a.shareOpen = false
-				})
-			})
+			_, cloudTok := a.effectiveSyncEndpoint()
+			cloudSignedIn := cloudTok != ""
 
-			gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
-			gui.Row(c).FillWidth().Padding(8, 6).AlignItems(gui.Center).Children(func() {
-				gui.Checkbox(c.Key("share-files"), &a.shareFiles, a.t("share.files"))
-			})
-
-			// 1. Raglex Cloud Public Share Code (anyone—even without an account—can download by code).
-			a.settingsSection(c, a.t("share.cloudCard"), a.t("share.cloudCardTip"), true, func() {
-				if !cloudSignedIn {
-					gui.Row(c).FillWidth().Padding(6, 10).Gap(10).AlignItems(gui.Center).Children(func() {
-						gui.Icon(c, iconCloud).Size(15, 15).TextColor(a.pal.inkSecondary)
-						gui.Text(c, a.t("share.cloudSignInNeed")).FontSize(12).TextColor(a.pal.inkSecondary).Grow(1)
-						a.arcButton(c, "cloud-share-signin", a.t("share.cloudSignInBtn"), true).OnClick(func() {
-							a.shareOpen = false
-							a.openSettings(settingsTabAccount)
-						})
+			gui.Column().Style(s.Padding(18, 18), s.Gap(4)).Children(func() {
+				gui.Row().Style(s.Padding(0, 6, 8, 6), s.Gap(10), s.Align(s.Center)).Children(func() {
+					headerIcon := iconShare
+					if kind == "folder" {
+						headerIcon = iconFolder
+					}
+					gui.Icon(headerIcon).Style(s.Width(17), s.Height(17), s.TextColor(a.pal.ink))
+					gui.Text(a.t("share.send")+" · "+targetTitle).Style(s.FontSize(15), s.FontWeight(s.Bold), s.Grow(1), s.SingleLine(true))
+					a.iconButton("share-close", iconX, a.t("common.close"), false).OnClick(func() {
+						a.shareOpen = false
+						a.syncFieldsToSignals()
 					})
-				} else if a.cloudShareCode != "" {
-					code := a.cloudShareCode
-					shareURL := a.cloudShareURL
-					gui.Column(c).FillWidth().Padding(4, 8).Gap(8).Children(func() {
-						gui.Row(c).
-							FillWidth().
-							Padding(10, 12).
-							Gap(8).
-							Radius(10).
-							AlignItems(gui.Center).
-							Background(a.settingsRowHoverBg()).
+				})
+
+				gui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.chromeHairline()))
+				gui.Row().Style(s.Width(s.Fill), s.Padding(8, 6), s.Align(s.Center)).Children(func() {
+					gui.Checkbox(a.wireBool(&a.shareFiles), a.t("share.files")).Key("share-files")
+				})
+
+				// 1. Raglex Cloud Public Share Code (anyone—even without an account—can download by code).
+				a.settingsSection(a.t("share.cloudCard"), a.t("share.cloudCardTip"), true, func() {
+					if !cloudSignedIn {
+						gui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(10), s.Align(s.Center)).Children(func() {
+							gui.Icon(iconCloud).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.inkSecondary))
+							gui.Text(a.t("share.cloudSignInNeed")).Style(s.FontSize(12), s.TextColor(a.pal.inkSecondary), s.Grow(1))
+							a.arcButton("cloud-share-signin", a.t("share.cloudSignInBtn"), true).OnClick(func() {
+								a.shareOpen = false
+								a.syncFieldsToSignals()
+								a.openSettings(settingsTabAccount)
+							})
+						})
+					} else if a.cloudShareCode != "" {
+						code := a.cloudShareCode
+						shareURL := a.cloudShareURL
+						gui.Column().Style(s.Width(s.Fill), s.Padding(4, 8), s.Gap(8)).Children(func() {
+							gui.Row().
+								Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Radius(10), s.Align(s.Center), s.Background(a.settingsRowHoverBg())).
+								Children(func() {
+									gui.Icon(iconCloud).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.controlOn))
+									gui.Text(code).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(a.pal.ink), s.Grow(1), s.SingleLine(true))
+									a.arcButton("cloud-share-copy-code", a.t("share.cloudCopyCode"), true).OnClick(func() {
+										c.Clipboard().SetText(code)
+										a.notify(a.t("share.codeCopied"))
+									})
+									if shareURL != "" {
+										a.arcButton("cloud-share-copy-url", a.t("share.cloudCopyURL"), false).OnClick(func() {
+											c.Clipboard().SetText(shareURL)
+											a.notify(a.t("share.cloudURLCopied"))
+										})
+									}
+									a.toolButton("cloud-share-revoke", iconTrash, a.t("share.cloudRevoke"), false).
+										Style(s.Padding(4, 8)).
+										OnClick(func() { a.revokeCloudPublicShare() })
+								})
+							if shareURL != "" {
+								gui.Text(shareURL).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.Padding(0, 4), s.SingleLine(true))
+							}
+						})
+					} else {
+						gui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(10), s.Align(s.Center)).Children(func() {
+							gui.Icon(iconCloud).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.inkSecondary))
+							if a.cloudShareBusy {
+								gui.Spinner()
+								msg := a.t("share.cloudPublishing")
+								if a.cloudShareProgress != "" {
+									msg = a.cloudShareProgress
+								}
+								gui.Text(msg).Style(s.FontSize(12), s.TextColor(a.pal.inkSecondary), s.Grow(1), s.SingleLine(true))
+							} else {
+								gui.PrimaryButton(a.t("share.cloudPublish")).Key("cloud-share-publish").
+									OnClick(func() { a.startCloudPublicShare(kind, targetID) })
+								gui.Spacer()
+							}
+						})
+					}
+				})
+
+				// 1.5 Team Collaboration Space (CLB-XXXX-XXXX; shared refs, per-user whiteboards).
+				a.settingsSection(a.t("share.collabCard"), a.t("share.collabCardTip"), true, func() {
+					if !cloudSignedIn {
+						gui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(10), s.Align(s.Center)).Children(func() {
+							gui.Icon(iconUser).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.inkSecondary))
+							gui.Text(a.t("collab.needCloud")).Style(s.FontSize(12), s.TextColor(a.pal.inkSecondary), s.Grow(1))
+							a.arcButton("collab-share-signin", a.t("share.cloudSignInBtn"), true).OnClick(func() {
+								a.shareOpen = false
+								a.syncFieldsToSignals()
+								a.openSettings(settingsTabAccount)
+							})
+						})
+					} else if a.collabLastCode != "" {
+						code := a.collabLastCode
+						gui.Row().
+							Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Radius(10), s.Align(s.Center), s.Background(a.settingsRowHoverBg())).
 							Children(func() {
-								gui.Icon(c, iconCloud).Size(15, 15).TextColor(a.pal.controlOn)
-								gui.Text(c, code).FontSize(14).Bold().TextColor(a.pal.ink).Grow(1).SingleLine()
-								a.arcButton(c, "cloud-share-copy-code", a.t("share.cloudCopyCode"), true).OnClick(func() {
-									services.WriteClipboard(code)
+								gui.Icon(iconUser).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.controlOn))
+								gui.Text(code).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(a.pal.ink), s.Grow(1), s.SingleLine(true))
+								a.arcButton("collab-share-copy", a.t("collab.copyCode"), true).OnClick(func() {
+									c.Clipboard().SetText(code)
 									a.notify(a.t("share.codeCopied"))
 								})
-								if shareURL != "" {
-									a.arcButton(c, "cloud-share-copy-url", a.t("share.cloudCopyURL"), false).OnClick(func() {
-										services.WriteClipboard(shareURL)
-										a.notify(a.t("share.cloudURLCopied"))
-									})
-								}
-								a.toolButton(c, "cloud-share-revoke", iconTrash, a.t("share.cloudRevoke"), false).
-									Padding(4, 8).
-									OnClick(func() { a.revokeCloudPublicShare() })
 							})
-						if shareURL != "" {
-							gui.Text(c, shareURL).FontSize(11).TextColor(a.pal.inkMuted).Padding(0, 4).SingleLine()
-						}
-					})
-				} else {
-					gui.Row(c).FillWidth().Padding(6, 10).Gap(10).AlignItems(gui.Center).Children(func() {
-						gui.Icon(c, iconCloud).Size(15, 15).TextColor(a.pal.inkSecondary)
-						if a.cloudShareBusy {
-							gui.Spinner(c)
-							msg := a.t("share.cloudPublishing")
-							if a.cloudShareProgress != "" {
-								msg = a.cloudShareProgress
+					} else {
+						gui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(10), s.Align(s.Center)).Children(func() {
+							gui.Icon(iconUser).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.inkSecondary))
+							if a.collabBusy {
+								gui.Spinner()
+								gui.Text(a.t("share.cloudPublishing")).Style(s.FontSize(12), s.TextColor(a.pal.inkSecondary), s.Grow(1), s.SingleLine(true))
+							} else {
+								a.arcButton("collab-share-create", a.t("share.collabCreate"), false).
+									Disabled(a.collabBusy).
+									OnClick(func() { a.createCollabFromTarget(kind, targetID) })
+								gui.Spacer()
 							}
-							gui.Text(c, msg).FontSize(12).TextColor(a.pal.inkSecondary).Grow(1).SingleLine()
-						} else {
-							gui.PrimaryButton(c.Key("cloud-share-publish"), a.t("share.cloudPublish")).
-								OnClick(func() { a.startCloudPublicShare(kind, targetID) })
-							gui.Spacer(c)
-						}
-					})
-				}
-			})
-
-			// 1.5 Team Collaboration Space (CLB-XXXX-XXXX; shared refs, per-user whiteboards).
-			a.settingsSection(c, a.t("share.collabCard"), a.t("share.collabCardTip"), true, func() {
-				if !cloudSignedIn {
-					gui.Row(c).FillWidth().Padding(6, 10).Gap(10).AlignItems(gui.Center).Children(func() {
-						gui.Icon(c, iconUser).Size(15, 15).TextColor(a.pal.inkSecondary)
-						gui.Text(c, a.t("collab.needCloud")).FontSize(12).TextColor(a.pal.inkSecondary).Grow(1)
-						a.arcButton(c, "collab-share-signin", a.t("share.cloudSignInBtn"), true).OnClick(func() {
-							a.shareOpen = false
-							a.openSettings(settingsTabAccount)
 						})
-					})
-				} else if a.collabLastCode != "" {
-					code := a.collabLastCode
-					gui.Row(c).
-						FillWidth().
-						Padding(8, 12).
-						Gap(8).
-						Radius(10).
-						AlignItems(gui.Center).
-						Background(a.settingsRowHoverBg()).
-						Children(func() {
-							gui.Icon(c, iconUser).Size(15, 15).TextColor(a.pal.controlOn)
-							gui.Text(c, code).FontSize(14).Bold().TextColor(a.pal.ink).Grow(1).SingleLine()
-							a.arcButton(c, "collab-share-copy", a.t("collab.copyCode"), true).OnClick(func() {
-								services.WriteClipboard(code)
-								a.notify(a.t("share.codeCopied"))
-							})
-						})
-				} else {
-					gui.Row(c).FillWidth().Padding(6, 10).Gap(10).AlignItems(gui.Center).Children(func() {
-						gui.Icon(c, iconUser).Size(15, 15).TextColor(a.pal.inkSecondary)
-						if a.collabBusy {
-							gui.Spinner(c)
-							gui.Text(c, a.t("share.cloudPublishing")).FontSize(12).TextColor(a.pal.inkSecondary).Grow(1).SingleLine()
-						} else {
-							a.arcButton(c, "collab-share-create", a.t("share.collabCreate"), false).
-								Disabled(a.collabBusy).
-								OnClick(func() { a.createCollabFromTarget(kind, targetID) })
-							gui.Spacer(c)
-						}
-					})
-				}
-			})
-
-			// 2. Same Wi-Fi transfer (auto discovery, zero setup).
-			a.settingsSection(c, a.t("share.lanCard"), "", true, func() {
-				node := a.shareNode()
-				if node == nil || !node.DiscoveryOK() {
-					gui.Text(c, a.t("share.unavailable")).FontSize(12).TextColor(t.TextMuted).Padding(4, 10)
-				} else {
-					peers := node.Peers()
-					if len(peers) == 0 {
-						gui.Text(c, a.t("share.none")).FontSize(12).TextColor(t.TextMuted).Padding(4, 10)
 					}
-					for _, peer := range peers {
-						item := peer
-						label := item.Name
-						if label == "" {
-							label = item.Addr
+				})
+
+				// 2. Same Wi-Fi transfer (auto discovery, zero setup).
+				a.settingsSection(a.t("share.lanCard"), "", true, func() {
+					node := a.shareNode()
+					if node == nil || !node.DiscoveryOK() {
+						gui.Text(a.t("share.unavailable")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(4, 10))
+					} else {
+						peers := node.Peers()
+						if len(peers) == 0 {
+							gui.Text(a.t("share.none")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(4, 10))
 						}
-						a.settingsItemRow(c, "share-row-"+item.ID, iconGlobe, label, "", func() {
-							gui.Row(c).Gap(8).AlignItems(gui.Center).Children(func() {
-								gui.Text(c, item.Addr).FontSize(11).TextColor(t.TextMuted)
-								gui.PrimaryButton(c, a.t("share.sendTo")).Disabled(a.shareSending).OnClick(func() {
-									a.sendShareTarget(item.Addr, kind, targetID)
+						for _, peer := range peers {
+							item := peer
+							label := item.Name
+							if label == "" {
+								label = item.Addr
+							}
+							a.settingsItemRow("share-row-"+item.ID, iconGlobe, label, "", func() {
+								gui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+									gui.Text(item.Addr).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+									gui.PrimaryButton(a.t("share.sendTo")).Disabled(a.shareSending).OnClick(func() {
+										a.sendShareTarget(item.Addr, kind, targetID)
+									})
 								})
 							})
-						})
+						}
 					}
-				}
-			})
-
-			// 3. Cross-network pairing code transfer (Direct DTLS P2P + E2E encrypted blind relay fallback).
-			a.settingsSection(c, a.t("share.codeCard"), a.t("share.codeCardTip"), true, func() {
-				gui.Row(c).FillWidth().Padding(6, 10).Gap(8).AlignItems(gui.Center).Children(func() {
-					gui.Icon(c, iconLink).Size(15, 15).TextColor(a.pal.inkSecondary)
-					if a.pairCode == "" {
-						gui.PrimaryButton(c.Key("pair-create"), a.t("share.createCode")).
-							Disabled(a.shareSending).
-							OnClick(func() { a.startPairSend(kind, targetID) })
-					} else {
-						gui.Button(c.Key("pair-cancel"), a.t("common.cancel")).OnClick(func() {
-							a.cancelPair()
-						})
-					}
-					if a.pairTransport == "p2p" {
-						a.pillBadge(c, a.t("share.modeP2P"), gui.Hex("#10B981"), gui.RGBA(16, 185, 129, 0.14))
-					} else if a.pairTransport == "e2e-relay" {
-						a.pillBadge(c, a.t("share.modeRelay"), gui.Hex("#38BDF8"), gui.RGBA(56, 189, 248, 0.14))
-					}
-					gui.Spacer(c)
-					a.toolButton(c, "pair-adv-toggle", iconSliders, a.t("pref.advConn"), a.pairAdvRelayOpen).OnClick(func() {
-						a.pairAdvRelayOpen = !a.pairAdvRelayOpen
-					})
 				})
-				if a.pairAdvRelayOpen {
-					a.settingsItemRow(c, "pair-relay", iconGlobe, a.t("pref.advRelay"), a.t("pref.advRelayTip"), func() {
-						gui.TextInput(c.Key("signal-url"), &a.signalURL).
-							Placeholder("http://127.0.0.1:47595").
-							Width(240)
-					})
-					gui.Row(c).FillWidth().Padding(2, 10, 6, 35).Children(func() {
-						gui.Checkbox(c.Key("pair-force-relay"), &a.pairForceRelay, a.t("share.forceRelay")).OnChange(func() {
-							a.syncConfigFromState()
+
+				// 3. Cross-network pairing code transfer (Direct DTLS P2P + E2E encrypted blind relay fallback).
+				a.settingsSection(a.t("share.codeCard"), a.t("share.codeCardTip"), true, func() {
+					gui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), s.Align(s.Center)).Children(func() {
+						gui.Icon(iconLink).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.inkSecondary))
+						if a.pairCode == "" {
+							gui.PrimaryButton(a.t("share.createCode")).Key("pair-create").
+								Disabled(a.shareSending).
+								OnClick(func() { a.startPairSend(kind, targetID) })
+						} else {
+							gui.Button(a.t("common.cancel")).Key("pair-cancel").OnClick(func() {
+								a.cancelPair()
+							})
+						}
+						if a.pairTransport == "p2p" {
+							a.pillBadge(a.t("share.modeP2P"), s.Hex("#10B981"), s.RGBA(16, 185, 129, 0.14))
+						} else if a.pairTransport == "e2e-relay" {
+							a.pillBadge(a.t("share.modeRelay"), s.Hex("#38BDF8"), s.RGBA(56, 189, 248, 0.14))
+						}
+						gui.Spacer()
+						a.toolButton("pair-adv-toggle", iconSliders, a.t("pref.advConn"), a.pairAdvRelayOpen).OnClick(func() {
+							a.pairAdvRelayOpen = !a.pairAdvRelayOpen
+							a.bumpModal()
 						})
 					})
-				}
-				if a.pairCode != "" {
-					code := a.pairCode
-					gui.Row(c).
-						Padding(8, 10).
-						Gap(10).
-						Radius(8).
-						AlignItems(gui.Center).
-						Background(a.settingsRowHoverBg()).
-						Children(func() {
-							gui.Text(c, fmt.Sprintf(a.t("share.codeWaiting"), code)).
-								FontSize(13.5).
-								Bold().
-								TextColor(a.pal.ink).
-								Grow(1)
-							a.arcButton(c, "pair-copy", a.t("share.copyCode"), true).OnClick(func() {
-								services.WriteClipboard(code)
-								a.status = a.t("share.codeCopied")
+					if a.pairAdvRelayOpen {
+						a.settingsItemRow("pair-relay", iconGlobe, a.t("pref.advRelay"), a.t("pref.advRelayTip"), func() {
+							gui.TextInput(a.wireString(&a.signalURL)).
+								Placeholder("http://127.0.0.1:47595").Key("signal-url").
+								Style(s.Width(240))
+						})
+						gui.Row().Style(s.Width(s.Fill), s.Padding(2, 10, 6, 35)).Children(func() {
+							gui.Checkbox(a.wireBool(&a.pairForceRelay), a.t("share.forceRelay")).Key("pair-force-relay").OnChange(func() {
+								a.syncConfigFromState()
 							})
 						})
-				}
-			})
-
-			// 4. Local Web Share Link (for Projects via built-in Raglex server /s/<id>).
-			if kind == "project" {
-				a.settingsSection(c, a.t("share.webCard"), a.t("share.webCardTip"), true, func() {
-					gui.Row(c).FillWidth().Padding(6, 10).Gap(8).AlignItems(gui.Center).Children(func() {
-						gui.Icon(c, iconExternal).Size(15, 15).TextColor(a.pal.inkSecondary)
-						gui.TextInput(c.Key("pub-share-pass"), &a.pubSharePass).
-							Placeholder(a.t("share.publicPass")).
-							Grow(1)
-						a.arcButton(c, "pub-share-create", a.t("share.publicCreate"), false).OnClick(func() {
-							if u, err := a.createPublicShareLink("project", targetID, targetTitle, a.pubSharePass, a.shareFiles); err == nil {
-								a.pubShareURL = u
-								services.WriteClipboard(u)
-								a.notify(fmt.Sprintf(a.t("share.publicCopied"), u))
-							} else {
-								a.notify(err.Error())
-							}
-						})
-					})
-					if a.pubShareURL != "" {
-						gui.Text(c, a.pubShareURL).FontSize(11).TextColor(a.pal.inkMuted).Padding(0, 10, 4, 35).SingleLine()
+					}
+					if a.pairCode != "" {
+						code := a.pairCode
+						gui.Row().
+							Style(s.Padding(8, 10), s.Gap(10), s.Radius(8), s.Align(s.Center), s.Background(a.settingsRowHoverBg())).
+							Children(func() {
+								gui.Textf(a.t("share.codeWaiting"), code).
+									Style(s.FontSize(13.5), s.FontWeight(s.Bold), s.TextColor(a.pal.ink), s.Grow(1))
+								a.arcButton("pair-copy", a.t("share.copyCode"), true).OnClick(func() {
+									c.Clipboard().SetText(code)
+									a.status = a.t("share.codeCopied")
+									a.bumpModal()
+								})
+							})
 					}
 				})
-			}
 
-			if a.status != "" {
-				gui.Text(c, a.status).FontSize(11.5).TextColor(t.TextMuted).Padding(6, 10, 0, 10)
-			}
+				// 4. Local Web Share Link (for Projects via built-in Raglex server /s/<id>).
+				if kind == "project" {
+					a.settingsSection(a.t("share.webCard"), a.t("share.webCardTip"), true, func() {
+						gui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), s.Align(s.Center)).Children(func() {
+							gui.Icon(iconExternal).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.inkSecondary))
+							gui.TextInput(a.wireString(&a.pubSharePass)).
+								Placeholder(a.t("share.publicPass")).Key("pub-share-pass").
+								Style(s.Grow(1))
+							a.arcButton("pub-share-create", a.t("share.publicCreate"), false).OnClick(func() {
+								if u, err := a.createPublicShareLink("project", targetID, targetTitle, a.pubSharePass, a.shareFiles); err == nil {
+									a.pubShareURL = u
+									c.Clipboard().SetText(u)
+									a.notify(fmt.Sprintf(a.t("share.publicCopied"), u))
+									a.bumpModal()
+								} else {
+									a.notify(err.Error())
+								}
+							})
+						})
+						if a.pubShareURL != "" {
+							gui.Text(a.pubShareURL).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.Padding(0, 10, 4, 35), s.SingleLine(true))
+						}
+					})
+				}
+
+				if a.status != "" {
+					gui.Text(a.status).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Padding(6, 10, 0, 10))
+				}
+			})
 		})
 	})
 }
 
-func (a *App) receivePairModal(c *gui.Context) {
-	if !a.pairRecvOpen {
-		return
-	}
-	t := c.Theme()
-	isCloudCode := rsync.IsPublicShareCode(a.pairRecvCode)
-	isCollabCode := rsync.IsCollabCode(a.pairRecvCode)
-	a.styledDialog(c, "recv-pair-modal", &a.pairRecvOpen, 460, 0, func(_ gui.Element) {
-		gui.Column(c).Padding(22, 24).Gap(14).Children(func() {
-			gui.Row(c).Gap(8).AlignItems(gui.Center).Children(func() {
-				gui.Icon(c, iconLink).Size(17, 17).TextColor(a.pal.ink)
-				gui.Text(c, a.t("pref.grpRecv")).FontSize(15).Bold().SingleLine()
-				a.helpTip(c, a.t("share.recvUnifiedTip"))
-				gui.Spacer(c)
-				a.iconButton(c, "recv-pair-x", iconX, a.t("common.close"), false).OnClick(func() {
+func (a *App) receivePairModal() {
+	a.styledDialog("recv-pair-modal", &a.pairRecvOpen, 460, 0, func(_ gui.Element) {
+		codeSig := a.wireString(&a.pairRecvCode)
+		sigURLSig := a.wireString(&a.signalURL)
+		gui.Column().Style(s.Padding(22, 24), s.Gap(14)).Children(func() {
+			gui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				gui.Icon(iconLink).Style(s.Width(17), s.Height(17), s.TextColor(a.pal.ink))
+				gui.Text(a.t("pref.grpRecv")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.SingleLine(true))
+				a.helpTip(a.t("share.recvUnifiedTip"))
+				gui.Spacer()
+				a.iconButton("recv-pair-x", iconX, a.t("common.close"), false).OnClick(func() {
 					a.cancelPair()
 					a.pairRecvOpen = false
+					a.syncFieldsToSignals()
 				})
 			})
 
-			lanText := a.t("settings.lanOff")
-			lanDot := a.pal.inkFaint
-			if node := a.shareNode(); node != nil && node.DiscoveryOK() {
-				lanText = a.t("settings.lanOK")
-				lanDot = gui.Hex("#10B981")
-			}
-			gui.Row(c).FillWidth().Padding(6, 10).Gap(8).Radius(8).Background(a.settingsRowHoverBg()).AlignItems(gui.Center).Children(func() {
-				gui.Box(c).Size(7, 7).Radius(radiusPill).Background(lanDot)
-				gui.Text(c, a.t("pref.lanState")).FontSize(12).TextColor(a.pal.inkSecondary).Grow(1).SingleLine()
-				gui.Text(c, lanText).FontSize(11.5).TextColor(a.pal.inkMuted).SingleLine()
-			})
-
-			gui.Column(c).Gap(6).Children(func() {
-				a.sectionLabel(c, a.t("share.receiveByCode"))
-				gui.TextInput(c.Key("recv-pair-code"), &a.pairRecvCode).
-					Placeholder(a.t("share.recvUnifiedPlaceholder")).
-					AutoFocus().
-					FillWidth().
-					OnSubmit(func() { a.startPairReceive() })
-				gui.Text(c, a.t("share.recvUnifiedTip")).FontSize(11).TextColor(a.pal.inkMuted).LineHeight(1.4)
-			})
-
-			if !isCloudCode && !isCollabCode {
-				gui.Column(c).Gap(6).Children(func() {
-					gui.Row(c).Gap(6).AlignItems(gui.Center).Children(func() {
-						a.sectionLabel(c, a.t("pref.advRelay"))
-						a.helpTip(c, a.t("pref.advRelayTip"))
-					})
-					gui.TextInput(c.Key("recv-signal-url"), &a.signalURL).
-						Placeholder("http://127.0.0.1:47595").
-						FillWidth()
-				})
-			}
-
-			if a.pairReceiving && a.cloudShareProgress != "" {
-				gui.Row(c).Gap(8).AlignItems(gui.Center).Children(func() {
-					gui.Spinner(c)
-					gui.Text(c, a.cloudShareProgress).FontSize(12).TextColor(a.pal.inkSecondary).Grow(1).SingleLine()
-				})
-			} else if a.status != "" {
-				gui.Text(c, a.status).FontSize(12).TextColor(t.TextMuted)
-			}
-
-			gui.Divider(c)
-			gui.Row(c).Gap(8).Justify(gui.End).Children(func() {
-				gui.Button(c.Key("recv-pair-close"), a.t("common.cancel")).OnClick(func() {
-					a.cancelPair()
-					a.pairRecvOpen = false
-				})
-				goLabel := a.t("share.connect")
-				if isCollabCode {
-					goLabel = a.t("collab.joinBtn")
-				} else if isCloudCode {
-					goLabel = a.t("share.recvDownloadBtn")
+			gui.Dynamic(func() {
+				a.modalRev.Get()
+				a.themeRev.Get()
+				lanText := a.t("settings.lanOff")
+				lanDot := a.pal.inkFaint
+				if node := a.shareNode(); node != nil && node.DiscoveryOK() {
+					lanText = a.t("settings.lanOK")
+					lanDot = s.Hex("#10B981")
 				}
-				gui.PrimaryButton(c.Key("recv-pair-go"), goLabel).
-					Disabled(a.pairReceiving || a.collabBusy).
-					OnClick(func() { a.startPairReceive() })
+				gui.Row().Style(s.Width(s.Fill), s.Padding(6, 10), s.Gap(8), s.Radius(8), s.Background(a.settingsRowHoverBg()), s.Align(s.Center)).Children(func() {
+					gui.Box().Style(s.Width(7), s.Height(7), s.Radius(radiusPill), s.Background(lanDot))
+					gui.Text(a.t("pref.lanState")).Style(s.FontSize(12), s.TextColor(a.pal.inkSecondary), s.Grow(1), s.SingleLine(true))
+					gui.Text(lanText).Style(s.FontSize(11.5), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
+				})
+			})
+
+			gui.Column().Style(s.Gap(6)).Children(func() {
+				a.sectionLabel(a.t("share.receiveByCode"))
+				gui.TextInput(codeSig).
+					Placeholder(a.t("share.recvUnifiedPlaceholder")).
+					OnSubmit(func() {
+						a.pairRecvCode = codeSig.Peek()
+						a.startPairReceive()
+					}).Key("recv-pair-code").
+					AutoFocus().
+					Style(s.Width(s.Fill))
+
+				gui.Text(a.t("share.recvUnifiedTip")).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.LineHeight(1.4))
+			})
+
+			gui.Show(func() bool {
+				v := codeSig.Get()
+				return !rsync.IsPublicShareCode(v) && !rsync.IsCollabCode(v)
+			}, func() {
+				gui.Column().Style(s.Gap(6)).Children(func() {
+					gui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+						a.sectionLabel(a.t("pref.advRelay"))
+						a.helpTip(a.t("pref.advRelayTip"))
+					})
+					gui.TextInput(sigURLSig).
+						Placeholder("http://127.0.0.1:47595").Key("recv-signal-url").
+						Style(s.Width(s.Fill))
+				})
+			})
+
+			gui.Dynamic(func() {
+				a.modalRev.Get()
+				a.themeRev.Get()
+				if a.pairReceiving && a.cloudShareProgress != "" {
+					gui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						gui.Spinner()
+						gui.Text(a.cloudShareProgress).Style(s.FontSize(12), s.TextColor(a.pal.inkSecondary), s.Grow(1), s.SingleLine(true))
+					})
+				} else if a.status != "" {
+					gui.Text(a.status).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				}
+			})
+
+			gui.Divider()
+			gui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				gui.Button(a.t("common.cancel")).Key("recv-pair-close").OnClick(func() {
+					a.cancelPair()
+					a.pairRecvOpen = false
+					a.syncFieldsToSignals()
+				})
+				gui.Dynamic(func() {
+					a.modalRev.Get()
+					v := codeSig.Get()
+					goLabel := a.t("share.connect")
+					if rsync.IsCollabCode(v) {
+						goLabel = a.t("collab.joinBtn")
+					} else if rsync.IsPublicShareCode(v) {
+						goLabel = a.t("share.recvDownloadBtn")
+					}
+					gui.PrimaryButton(goLabel).Key("recv-pair-go").
+						Disabled(a.pairReceiving || a.collabBusy).
+						OnClick(func() {
+							a.pairRecvCode = codeSig.Peek()
+							a.startPairReceive()
+						})
+				})
 			})
 		})
 	})
@@ -477,6 +495,7 @@ func (a *App) startCloudPublicShare(kind, targetID string) {
 	a.cloudShareCode = ""
 	a.cloudShareURL = ""
 	a.cloudShareProgress = a.t("share.cloudPublishing")
+	a.bumpModal()
 	includeFiles := a.shareFiles
 	cfg := rsync.ClientConfig{
 		ServerURL: serverURL,
@@ -496,7 +515,10 @@ func (a *App) startCloudPublicShare(kind, targetID string) {
 			if p.Stage == "uploading" && p.Total > 0 {
 				msg = fmt.Sprintf("%s (%d / %d) %s", a.t("sync.stage.uploading"), p.Done, p.Total, p.Current)
 			}
-			apply := func() { a.cloudShareProgress = msg }
+			apply := func() {
+				a.cloudShareProgress = msg
+				a.bumpModal()
+			}
 			if win == nil {
 				apply()
 				return
@@ -513,12 +535,14 @@ func (a *App) startCloudPublicShare(kind, targetID string) {
 			if err != nil {
 				a.status = err.Error()
 				a.notify(err.Error())
+				a.bumpModal()
 				return
 			}
 			a.cloudShareCode = res.Code
 			a.cloudShareURL = res.URL
 			a.status = fmt.Sprintf(a.t("share.cloudPublished"), res.Code)
 			a.notify(a.status)
+			a.bumpModal()
 		}
 		if win == nil {
 			finish()
@@ -555,6 +579,7 @@ func (a *App) revokeCloudPublicShare() {
 			a.cloudShareCode = ""
 			a.cloudShareURL = ""
 			a.notify(a.t("share.cloudRevoked"))
+			a.bumpModal()
 		}
 		if win == nil {
 			finish()
@@ -603,6 +628,8 @@ func (a *App) startCloudPublicDownload(rawCode string) {
 	a.syncDone = 0
 	a.syncTotal = 0
 	a.syncCurrent = rsync.NormalizePublicShareCode(rawCode)
+	a.bumpModal()
+	a.bumpNav()
 	win := a.win
 
 	run := func() {
@@ -625,6 +652,8 @@ func (a *App) startCloudPublicDownload(rawCode string) {
 				} else {
 					a.cloudShareProgress = a.t("share.cloudDownloading")
 				}
+				a.bumpModal()
+				a.bumpNav()
 			}
 			if win == nil {
 				apply()
@@ -650,10 +679,14 @@ func (a *App) startCloudPublicDownload(rawCode string) {
 			if err != nil {
 				if errors.Is(err, context.Canceled) {
 					a.status = ""
+					a.bumpModal()
+					a.bumpNav()
 					return
 				}
 				a.status = err.Error()
 				a.notify(err.Error())
+				a.bumpModal()
+				a.bumpNav()
 				return
 			}
 			a.pairRecvCode = ""
@@ -668,6 +701,7 @@ func (a *App) startCloudPublicDownload(rawCode string) {
 			msg := fmt.Sprintf(a.t("share.cloudDownloaded"), res.Title, res.AssetsCount)
 			a.status = msg
 			a.notify(msg)
+			a.bumpUI()
 		}
 		if win == nil {
 			finish()
@@ -713,6 +747,7 @@ func (a *App) cancelPair() {
 	a.shareSending = false
 	a.pairReceiving = false
 	a.cloudShareProgress = ""
+	a.bumpModal()
 }
 
 func (a *App) startPairSend(kind, targetID string) {
@@ -742,6 +777,7 @@ func (a *App) startPairSend(kind, targetID string) {
 	a.pairCode = ""
 	a.pairTransport = ""
 	a.status = a.t("share.sending")
+	a.bumpModal()
 	include := a.shareFiles
 	forceRelay := a.pairForceRelay
 	win := a.win
@@ -766,6 +802,7 @@ func (a *App) startPairSend(kind, targetID string) {
 					win.Update(func() {
 						if !a.isClosed() {
 							a.pairTransport = mode
+							a.bumpModal()
 						}
 					})
 				},
@@ -775,6 +812,7 @@ func (a *App) startPairSend(kind, targetID string) {
 						return
 					}
 					a.pairCode = code
+					a.bumpModal()
 				})
 			})
 		}
@@ -790,13 +828,16 @@ func (a *App) startPairSend(kind, targetID string) {
 			}
 			if sendErr == nil {
 				a.status = a.t("share.sent")
+				a.bumpModal()
 				return
 			}
 			if errors.Is(sendErr, context.Canceled) {
 				a.status = ""
+				a.bumpModal()
 				return
 			}
 			a.status = a.shareErrText(sendErr)
+			a.bumpModal()
 		})
 	}()
 }
@@ -839,6 +880,7 @@ func (a *App) startPairReceive() {
 	a.pairReceiving = true
 	a.pairTransport = ""
 	a.status = a.t("share.connecting")
+	a.bumpModal()
 	forceRelay := a.pairForceRelay
 	win := a.win
 	go func() {
@@ -850,6 +892,7 @@ func (a *App) startPairReceive() {
 				win.Update(func() {
 					if !a.isClosed() {
 						a.pairTransport = mode
+						a.bumpModal()
 					}
 				})
 			},
@@ -865,13 +908,16 @@ func (a *App) startPairReceive() {
 			if recvErr == nil {
 				a.pairRecvCode = ""
 				a.pairRecvOpen = false
+				a.bumpModal()
 				return
 			}
 			if errors.Is(recvErr, context.Canceled) {
 				a.status = ""
+				a.bumpModal()
 				return
 			}
 			a.status = a.shareErrText(recvErr)
+			a.bumpModal()
 		})
 	}()
 }
@@ -884,6 +930,7 @@ func (a *App) sendShareTarget(addr, kind, targetID string) {
 	}
 	a.shareSending = true
 	a.status = a.t("share.sending")
+	a.bumpModal()
 	include := a.shareFiles
 	win := a.win
 	go func() {
@@ -908,9 +955,11 @@ func (a *App) sendShareTarget(addr, kind, targetID string) {
 			}
 			if sendErr == nil {
 				a.status = a.t("share.sent")
+				a.bumpModal()
 				return
 			}
 			a.status = a.shareErrText(sendErr)
+			a.bumpModal()
 		})
 	}()
 }
@@ -966,6 +1015,7 @@ func (a *App) decide(ctx context.Context, from string, bundle share.Bundle) bool
 				a.askOpen = false
 				a.askFn = nil
 				a.askCancel = nil
+				a.bumpModal()
 			}
 		})
 		return false
@@ -1019,6 +1069,7 @@ func (a *App) shareCommit(bundle share.Bundle, paths map[string]string) (string,
 				a.openProject(id)
 			}
 			a.status = a.t("share.received")
+			a.bumpUI()
 		})
 	}
 	return id, nil

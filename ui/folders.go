@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 
 	"raglex/internal/library"
@@ -38,6 +39,7 @@ func (a *App) setSidebarBrowseMode(mode string) {
 	}
 	a.sidebarBrowseMode = mode
 	a.syncConfigFromState()
+	a.bumpNav()
 }
 
 func (a *App) rebuildFolderTree() {
@@ -113,9 +115,9 @@ func (a *App) folderDisplayCount(folderID string) int {
 
 // effectiveFolderColor returns a folder's display color (inheriting its nearest
 // colored ancestor so nested subfolders stay visually cohesive).
-func (a *App) effectiveFolderColor(folderID string) (gui.Color, bool) {
+func (a *App) effectiveFolderColor(folderID string) (style.Color, bool) {
 	if !a.showTagColors || folderID == "" {
-		return gui.Color{}, false
+		return style.Color{}, false
 	}
 	walk := folderID
 	for depth := 0; walk != "" && depth < 16; depth++ {
@@ -130,7 +132,7 @@ func (a *App) effectiveFolderColor(folderID string) (gui.Color, bool) {
 		}
 		walk = f.ParentID
 	}
-	return gui.Color{}, false
+	return style.Color{}, false
 }
 
 func (a *App) folderBranchMatches(folderID, q string) bool {
@@ -168,11 +170,13 @@ func (a *App) toggleFolderExpand(id string) {
 		a.expandedFolders = map[string]bool{}
 	}
 	a.expandedFolders[id] = !a.expandedFolders[id]
+	a.bumpNav()
 }
 
 func (a *App) expandAllFolders(expand bool) {
 	if !expand {
 		a.expandedFolders = map[string]bool{}
+		a.bumpNav()
 		return
 	}
 	if a.expandedFolders == nil {
@@ -183,6 +187,7 @@ func (a *App) expandAllFolders(expand bool) {
 			a.expandedFolders[f.ID] = true
 		}
 	}
+	a.bumpNav()
 }
 
 func (a *App) createFolder() {
@@ -225,6 +230,7 @@ func (a *App) openEditFolderModal(f model.Folder) {
 	a.editFolderParentID = f.ParentID
 	a.editFolderColor = f.Color
 	a.editFolderOpen = true
+	a.bumpModal()
 }
 
 func (a *App) saveEditFolder() {
@@ -303,6 +309,7 @@ func (a *App) deleteFolderPrompt(id string) {
 		a.delFolderID = id
 		a.delFolderIncludeSubs = true
 		a.delFolderOpen = true
+		a.bumpModal()
 		return
 	}
 	a.ask(a.t("folder.delete"), a.t("folder.deleteNote"), a.t("common.delete"), func() {
@@ -356,40 +363,48 @@ func (a *App) executeDeleteSingleFolder() {
 	a.reload()
 }
 
-func (a *App) deleteFolderModal(c *gui.Context) {
-	if !a.delFolderOpen || a.delFolderID == "" {
-		return
-	}
-	a.ensureFolderTree()
-	f, ok := a.folderByID[a.delFolderID]
-	if !ok {
-		a.delFolderOpen = false
-		return
-	}
-	subCount := len(a.folderDescendantSet(a.delFolderID)) - 1
-	a.styledDialog(c, "del-folder-modal", &a.delFolderOpen, 430, 0, func(_ gui.Element) {
-		gui.Column(c).Padding(22, 24).Gap(14).Children(func() {
-			gui.Row(c).FillWidth().Gap(8).AlignItems(gui.Center).Children(func() {
-				gui.Text(c, a.t("folder.delete")+" · "+f.Name).FontSize(15).Bold().Grow(1).SingleLine()
-				a.iconButton(c, "df-close", iconX, a.t("common.close"), false).OnClick(func() {
+func (a *App) deleteFolderModal() {
+	a.styledDialog("del-folder-modal", &a.delFolderOpen, 430, 0, func(_ gui.Element) {
+		if a.delFolderID == "" {
+			return
+		}
+		a.ensureFolderTree()
+		f, ok := a.folderByID[a.delFolderID]
+		if !ok {
+			a.delFolderOpen = false
+			a.bumpModal()
+			return
+		}
+		subCount := len(a.folderDescendantSet(a.delFolderID)) - 1
+		incSig := a.wireBool(&a.delFolderIncludeSubs)
+		gui.Column().Style(style.Padding(22, 24), style.Gap(14)).Children(func() {
+			gui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				gui.Text(a.t("folder.delete")+" · "+f.Name).Style(style.FontSize(15), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true))
+				a.iconButton("df-close", iconX, a.t("common.close"), false).OnClick(func() {
 					a.delFolderOpen = false
+					a.bumpModal()
 				})
 			})
-			note := a.t("folder.deleteNote")
-			if a.delFolderIncludeSubs && subCount > 0 {
-				note = fmt.Sprintf(a.t("folder.deleteWithSubsNote"), f.Name, subCount)
-			}
-			gui.Text(c, note).FontSize(12.5).TextColor(a.pal.inkSecondary).LineHeight(1.5)
+			gui.Dynamic(func() {
+				inc := incSig.Get()
+				note := a.t("folder.deleteNote")
+				if inc && subCount > 0 {
+					note = fmt.Sprintf(a.t("folder.deleteWithSubsNote"), f.Name, subCount)
+				}
+				gui.Text(note).Style(style.FontSize(12.5), style.TextColor(a.pal.inkSecondary), style.LineHeight(1.5))
+			})
 			if subCount > 0 {
-				gui.Checkbox(c.Key("df-inc-subs"), &a.delFolderIncludeSubs, a.t("folder.batchIncludeSubs"))
+				gui.Checkbox(incSig, a.t("folder.batchIncludeSubs")).Key("df-inc-subs")
 			}
-			gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
-			gui.Row(c).FillWidth().Gap(8).Justify(gui.End).Children(func() {
-				a.arcButton(c, "df-cancel", a.t("common.cancel"), false).OnClick(func() {
+			gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.chromeHairline()))
+			gui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Justify(style.End)).Children(func() {
+				a.arcButton("df-cancel", a.t("common.cancel"), false).OnClick(func() {
 					a.delFolderOpen = false
+					a.bumpModal()
 				})
-				a.arcButton(c, "df-submit", a.t("common.delete"), true).OnClick(func() {
+				a.arcButton("df-submit", a.t("common.delete"), true).OnClick(func() {
 					a.executeDeleteSingleFolder()
+					a.bumpModal()
 				})
 			})
 		})
@@ -401,6 +416,7 @@ func (a *App) openBatchDeleteFoldersModal() {
 	a.batchDelFolderIDs = map[string]bool{}
 	a.batchDelIncludeSubs = true
 	a.batchDelFoldersOpen = true
+	a.bumpModal()
 }
 
 func (a *App) executeBatchDeleteFolders() {
@@ -498,6 +514,7 @@ func (a *App) reorderFolderDrop(dragID, targetID string) {
 	if folders, err := a.lib.Folders(); err == nil {
 		a.folders = folders
 		a.rebuildFolderTree()
+		a.bumpNav()
 	}
 }
 
@@ -531,6 +548,7 @@ func (a *App) moveFolderOrder(folderID string, delta int) {
 	if folders, err := a.lib.Folders(); err == nil {
 		a.folders = folders
 		a.rebuildFolderTree()
+		a.bumpNav()
 	}
 }
 
@@ -583,6 +601,8 @@ func (a *App) setAssetFolderFast(assetID, folderID string, on bool) {
 		a.applyFilters()
 	}
 	a.scheduleAutoSync(4 * time.Second)
+	a.bumpNav()
+	a.bumpInsp()
 }
 
 func (a *App) recomputeFolderCounts() {
@@ -621,16 +641,18 @@ func (a *App) batchApplyFolder(ids []string, folderID string) {
 }
 
 // buildFolderContextMenu populates the right-click menu for sidebar folders.
-func (a *App) buildFolderContextMenu(m *gui.Menu, f model.Folder, services gui.Services) {
+func (a *App) buildFolderContextMenu(m *gui.Menu, f model.Folder) {
+	c := gui.Current()
+	a.styleMenu(m)
 	folderID := f.ID
 	children := a.folderChildren[folderID]
 
-	if a.menuItem(m, iconShare, a.t("folder.share"), "", false).Chosen() {
+	a.menuItem(m, iconShare, a.t("folder.share"), "", false).OnClick(func() {
 		a.openShareFolder(folderID)
-	}
+	})
 	m.Separator()
 
-	if a.menuItem(m, iconPlus, a.t("folder.newSub"), "", false).Chosen() {
+	a.menuItem(m, iconPlus, a.t("folder.newSub"), "", false).OnClick(func() {
 		a.newFolderParentID = folderID
 		a.newFolderName = ""
 		a.newFolderOpen = true
@@ -638,10 +660,11 @@ func (a *App) buildFolderContextMenu(m *gui.Menu, f model.Folder, services gui.S
 			a.expandedFolders = map[string]bool{}
 		}
 		a.expandedFolders[folderID] = true
-	}
-	if a.menuItem(m, iconEdit, a.t("folder.edit"), "", false).Chosen() {
+		a.bumpNav()
+	})
+	a.menuItem(m, iconEdit, a.t("folder.edit"), "", false).OnClick(func() {
 		a.openEditFolderModal(f)
-	}
+	})
 
 	siblings := a.folderChildren[f.ParentID]
 	if len(siblings) > 1 {
@@ -653,46 +676,46 @@ func (a *App) buildFolderContextMenu(m *gui.Menu, f model.Folder, services gui.S
 			}
 		}
 		if idx > 0 {
-			if a.menuItem(m, iconChevronUp, a.t("common.moveUp"), "", false).Chosen() {
+			a.menuItem(m, iconChevronUp, a.t("common.moveUp"), "", false).OnClick(func() {
 				a.moveFolderOrder(folderID, -1)
-			}
+			})
 		}
 		if idx >= 0 && idx < len(siblings)-1 {
-			if a.menuItem(m, iconChevronDown, a.t("common.moveDown"), "", false).Chosen() {
+			a.menuItem(m, iconChevronDown, a.t("common.moveDown"), "", false).OnClick(func() {
 				a.moveFolderOrder(folderID, 1)
-			}
+			})
 		}
 	}
 
 	// Move to parent submenu (cycle-safe).
 	forbidden := a.folderDescendantSet(folderID)
 	a.menuSub(m, iconFolder, a.t("folder.moveTo"), func(sm *gui.Menu) {
-		if a.menuRadio(sm, a.t("folder.noParent"), f.ParentID == "").Chosen() {
+		a.menuRadio(sm, a.t("folder.noParent"), f.ParentID == "").OnClick(func() {
 			a.moveFolderParent(folderID, "")
-		}
+		})
 		sm.Separator()
 		for _, cand := range a.folders {
 			cnd := cand
 			if forbidden[cnd.ID] {
 				continue
 			}
-			if a.menuRadio(sm, a.folderFullPath(cnd.ID), f.ParentID == cnd.ID).Chosen() {
+			a.menuRadio(sm, a.folderFullPath(cnd.ID), f.ParentID == cnd.ID).OnClick(func() {
 				a.moveFolderParent(folderID, cnd.ID)
-			}
+			})
 		}
 	})
 
 	// Folder color submenu.
 	a.menuSub(m, iconPalette, a.t("folder.color"), func(sm *gui.Menu) {
-		if a.menuRadio(sm, a.t("tags.colorDefault"), f.Color == "").Chosen() {
+		a.menuRadio(sm, a.t("tags.colorDefault"), f.Color == "").OnClick(func() {
 			a.setFolderColor(folderID, "")
-		}
+		})
 		sm.Separator()
 		for _, opt := range tagColorPalette {
 			ch := opt
-			if a.menuRadio(sm, a.t(ch.key), strings.EqualFold(f.Color, ch.hex)).Chosen() {
+			a.menuRadio(sm, a.t(ch.key), strings.EqualFold(f.Color, ch.hex)).OnClick(func() {
 				a.setFolderColor(folderID, ch.hex)
-			}
+			})
 		}
 	})
 
@@ -703,38 +726,38 @@ func (a *App) buildFolderContextMenu(m *gui.Menu, f model.Folder, services gui.S
 		if a.expandedFolders[folderID] {
 			lbl = a.t("tags.collapse")
 		}
-		if a.menuItem(m, iconChevronDown, lbl, "", false).Chosen() {
+		a.menuItem(m, iconChevronDown, lbl, "", false).OnClick(func() {
 			a.toggleFolderExpand(folderID)
-		}
+		})
 	}
-	if a.menuItem(m, iconChevronDown, a.t("tags.expandAll"), "", false).Chosen() {
+	a.menuItem(m, iconChevronDown, a.t("tags.expandAll"), "", false).OnClick(func() {
 		a.expandAllFolders(true)
-	}
-	if a.menuItem(m, iconChevronRgt, a.t("tags.collapseAll"), "", false).Chosen() {
+	})
+	a.menuItem(m, iconChevronRgt, a.t("tags.collapseAll"), "", false).OnClick(func() {
 		a.expandAllFolders(false)
-	}
+	})
 
 	m.Separator()
 
-	if a.menuItem(m, iconCopy, a.t("tags.copyName"), "", false).Chosen() {
-		services.WriteClipboard(f.Name)
-		a.status = a.t("common.copied")
-	}
+	a.menuItem(m, iconCopy, a.t("tags.copyName"), "", false).OnClick(func() {
+		c.Clipboard().SetText(f.Name)
+		a.notify(a.t("common.copied"))
+	})
 
 	m.Separator()
 
-	if a.menuItem(m, iconTrash, a.t("folder.delete"), "Del", true).Chosen() {
+	a.menuItem(m, iconTrash, a.t("folder.delete"), "Del", true).OnClick(func() {
 		a.deleteFolderPrompt(folderID)
-	}
+	})
 	if len(a.folders) > 1 {
-		if a.menuItem(m, iconCheckSquare, a.t("folder.batchDelete")+"…", "", false).Chosen() {
+		a.menuItem(m, iconCheckSquare, a.t("folder.batchDelete")+"…", "", false).OnClick(func() {
 			a.openBatchDeleteFoldersModal()
-		}
+		})
 	}
 }
 
 // tintedFolderChip renders a compact folder pill in the Inspector with an unlink "×" button.
-func (a *App) tintedFolderChip(c *gui.Context, key string, f model.Folder, onRemove func()) {
+func (a *App) tintedFolderChip(key string, f model.Folder, onRemove func()) {
 	bg := a.pal.surfaceMuted
 	fg := a.pal.ink
 	border := a.chromeHairline()
@@ -743,101 +766,105 @@ func (a *App) tintedFolderChip(c *gui.Context, key string, f model.Folder, onRem
 		if !a.dark {
 			alphaBg = 0.12
 		}
-		bg = gui.RGBA(col.R, col.G, col.B, alphaBg)
-		border = gui.RGBA(col.R, col.G, col.B, 0.45)
+		bg = style.RGBA(col.R, col.G, col.B, alphaBg)
+		border = style.RGBA(col.R, col.G, col.B, 0.45)
 	}
-	gui.Row(c.Key(key)).
-		Padding(3, 6, 3, 8).
-		Gap(5).
-		Radius(radiusPill).
-		Background(bg).
-		Border(1, border).
-		AlignItems(gui.Center).
+	gui.Row().Key(key).
+		Style(style.Padding(3, 6, 3, 8), style.Gap(5), style.Radius(radiusPill), style.Background(bg), style.BorderWidth(1), style.BorderColor(border), style.Align(style.Center)).
 		Children(func() {
 			iconCol := fg
 			if col, ok := a.effectiveFolderColor(f.ID); ok {
 				iconCol = col
 			}
-			gui.Icon(c, iconFolder).Size(12, 12).TextColor(iconCol)
-			gui.Text(c, a.folderFullPath(f.ID)).FontSize(11).Bold().TextColor(fg).SingleLine()
+			gui.Icon(iconFolder).Style(style.Width(12), style.Height(12), style.TextColor(iconCol))
+			gui.Text(a.folderFullPath(f.ID)).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(fg), style.SingleLine(true))
 			if onRemove != nil {
-				rm := gui.ButtonBase(c.Key(key + "-rm")).
-					Size(16, 16).
-					Center().
-					Radius(8).
-					OnClick(onRemove)
-				rbg := gui.Transparent
-				if rm.Hovered() {
-					rbg = a.pal.surfaceActive
-				}
-				rm.Background(rbg).TextColor(fg).Children(func() {
-					gui.Icon(c, iconX).Size(10, 10)
-				})
+				gui.ButtonBase().Key(key+"-rm").
+					Style(
+						style.Width(16), style.Height(16),
+						style.Align(style.Center), style.Justify(style.Center), style.Radius(8),
+						style.Background(style.Transparent), style.TextColor(fg),
+						style.Hover(style.Background(a.pal.surfaceActive)),
+					).
+					OnClick(onRemove).
+					Children(func() {
+						gui.Icon(iconX).Style(style.Width(10), style.Height(10))
+					})
 			}
 		})
 }
 
 // editFolderModal edits a folder's name, parent folder, and color.
-func (a *App) editFolderModal(c *gui.Context) {
-	if !a.editFolderOpen || a.editFolderID == "" {
-		return
-	}
-	a.styledDialog(c, "edit-folder-modal", &a.editFolderOpen, 440, 0, func(_ gui.Element) {
-		gui.Column(c).Padding(22, 24).Gap(14).Children(func() {
-			gui.Row(c).AlignItems(gui.Center).Children(func() {
-				gui.Text(c, a.t("folder.edit")).FontSize(16).Bold().Grow(1)
-				a.iconButton(c, "ef-close", iconX, a.t("common.close"), false).OnClick(func() {
+func (a *App) editFolderModal() {
+	a.styledDialog("edit-folder-modal", &a.editFolderOpen, 440, 0, func(_ gui.Element) {
+		if a.editFolderID == "" {
+			return
+		}
+		gui.Column().Style(style.Padding(22, 24), style.Gap(14)).Children(func() {
+			gui.Row().Style(style.Align(style.Center)).Children(func() {
+				gui.Text(a.t("folder.edit")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.Grow(1))
+				a.iconButton("ef-close", iconX, a.t("common.close"), false).OnClick(func() {
 					a.editFolderOpen = false
+					a.bumpModal()
 				})
 			})
 
-			gui.Column(c).Gap(6).Children(func() {
-				a.sectionLabel(c, a.t("folder.new"))
-				gui.TextInput(c.Key("ef-name"), &a.editFolderName).
+			gui.Column().Style(style.Gap(6)).Children(func() {
+				a.sectionLabel(a.t("folder.new"))
+				gui.TextInput(a.wireString(&a.editFolderName)).
+					OnSubmit(func() { a.saveEditFolder() }).Key("ef-name").
 					AutoFocus().
-					FillWidth().
-					OnSubmit(func() { a.saveEditFolder() })
+					Style(style.Width(style.Fill))
 			})
 
-			forbidden := a.folderDescendantSet(a.editFolderID)
-			parentLabel := a.t("folder.noParent")
-			if a.editFolderParentID != "" {
-				if _, ok := a.folderByID[a.editFolderParentID]; ok {
-					parentLabel = a.folderFullPath(a.editFolderParentID)
+			gui.Dynamic(func() {
+				a.modalRev.Get()
+				forbidden := a.folderDescendantSet(a.editFolderID)
+				parentLabel := a.t("folder.noParent")
+				if a.editFolderParentID != "" {
+					if _, ok := a.folderByID[a.editFolderParentID]; ok {
+						parentLabel = a.folderFullPath(a.editFolderParentID)
+					}
 				}
-			}
-			gui.Column(c).Gap(6).Children(func() {
-				a.sectionLabel(c, a.t("folder.parent"))
-				gui.PopoverMenuButton(c.Key("ef-parent"), parentLabel, func(m *gui.Menu) {
-					if a.menuRadio(m, a.t("folder.noParent"), a.editFolderParentID == "").Chosen() {
-						a.editFolderParentID = ""
-					}
-					m.Separator()
-					for _, f := range a.folders {
-						cand := f
-						if forbidden[cand.ID] {
-							continue
+				gui.Column().Style(style.Gap(6)).Children(func() {
+					a.sectionLabel(a.t("folder.parent"))
+					gui.PopoverMenuButton(parentLabel, func(m *gui.Menu) {
+						a.styleMenu(m)
+						a.menuRadio(m, a.t("folder.noParent"), a.editFolderParentID == "").OnClick(func() {
+							a.editFolderParentID = ""
+							a.bumpModal()
+						})
+						m.Separator()
+						for _, f := range a.folders {
+							cand := f
+							if forbidden[cand.ID] {
+								continue
+							}
+							a.menuRadio(m, a.folderFullPath(cand.ID), a.editFolderParentID == cand.ID).OnClick(func() {
+								a.editFolderParentID = cand.ID
+								a.bumpModal()
+							})
 						}
-						if a.menuRadio(m, a.folderFullPath(cand.ID), a.editFolderParentID == cand.ID).Chosen() {
-							a.editFolderParentID = cand.ID
-						}
-					}
-				}, a.popoverMenuBtnOpts()).FillWidth()
-			})
+					}, a.popoverMenuBtnOpts()).Key("ef-parent").
+						Style(style.Width(style.Fill))
+				})
 
-			gui.Column(c).Gap(8).Children(func() {
-				a.sectionLabel(c, a.t("folder.color"))
-				a.tagColorDots(c, "ef-col", a.editFolderColor, func(hex string) {
-					a.editFolderColor = hex
+				gui.Column().Style(style.Gap(8)).Children(func() {
+					a.sectionLabel(a.t("folder.color"))
+					a.tagColorDots("ef-col", a.editFolderColor, func(hex string) {
+						a.editFolderColor = hex
+						a.bumpModal()
+					})
 				})
 			})
 
-			gui.Divider(c)
-			gui.Row(c).Gap(8).Justify(gui.End).Children(func() {
-				a.arcButton(c, "ef-cancel", a.t("common.cancel"), false).OnClick(func() {
+			gui.Divider()
+			gui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+				a.arcButton("ef-cancel", a.t("common.cancel"), false).OnClick(func() {
 					a.editFolderOpen = false
+					a.bumpModal()
 				})
-				a.arcButton(c, "ef-submit", a.t("common.save"), true).OnClick(func() {
+				a.arcButton("ef-submit", a.t("common.save"), true).OnClick(func() {
 					a.saveEditFolder()
 				})
 			})
@@ -847,127 +874,136 @@ func (a *App) editFolderModal(c *gui.Context) {
 
 // batchDeleteFoldersModal lets users check multiple folders at once and delete
 // them in a single action (optionally including all nested subfolders).
-func (a *App) batchDeleteFoldersModal(c *gui.Context) {
-	if !a.batchDelFoldersOpen {
-		return
-	}
-	a.ensureFolderTree()
-	if a.batchDelFolderIDs == nil {
-		a.batchDelFolderIDs = map[string]bool{}
-	}
-	// Count effective selected folders (including descendants when batchDelIncludeSubs is on).
-	selectedCount := 0
-	effectiveSet := map[string]bool{}
-	for id, on := range a.batchDelFolderIDs {
-		if !on {
-			continue
+func (a *App) batchDeleteFoldersModal() {
+	a.styledDialog("batch-del-folders-modal", &a.batchDelFoldersOpen, 480, 520, func(_ gui.Element) {
+		a.ensureFolderTree()
+		if a.batchDelFolderIDs == nil {
+			a.batchDelFolderIDs = map[string]bool{}
 		}
-		if a.batchDelIncludeSubs {
-			for did := range a.folderDescendantSet(id) {
-				effectiveSet[did] = true
-			}
-		} else {
-			effectiveSet[id] = true
-		}
-	}
-	selectedCount = len(effectiveSet)
+		incSig := a.wireBool(&a.batchDelIncludeSubs)
 
-	a.styledDialog(c, "batch-del-folders-modal", &a.batchDelFoldersOpen, 480, 520, func(_ gui.Element) {
-		gui.Column(c).Fill().Padding(20, 22).Gap(12).Children(func() {
-			gui.Row(c).FillWidth().Gap(8).AlignItems(gui.Center).Children(func() {
-				gui.Icon(c, iconTrash).Size(17, 17).TextColor(a.pal.danger)
-				gui.Text(c, a.t("folder.batchDelete")).FontSize(15).Bold().Grow(1).SingleLine()
-				a.iconButton(c, "bdf-close", iconX, a.t("common.close"), false).OnClick(func() {
+		computeEffective := func() (map[string]bool, int) {
+			a.modalRev.Get()
+			inc := incSig.Get()
+			effectiveSet := map[string]bool{}
+			for id, on := range a.batchDelFolderIDs {
+				if !on {
+					continue
+				}
+				if inc {
+					for did := range a.folderDescendantSet(id) {
+						effectiveSet[did] = true
+					}
+				} else {
+					effectiveSet[id] = true
+				}
+			}
+			return effectiveSet, len(effectiveSet)
+		}
+
+		gui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20, 22), style.Gap(12)).Children(func() {
+			gui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				gui.Icon(iconTrash).Style(style.Width(17), style.Height(17), style.TextColor(a.pal.danger))
+				gui.Text(a.t("folder.batchDelete")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true))
+				a.iconButton("bdf-close", iconX, a.t("common.close"), false).OnClick(func() {
 					a.batchDelFoldersOpen = false
+					a.bumpModal()
 				})
 			})
-			gui.Text(c, a.t("folder.batchDeleteSub")).FontSize(12).TextColor(a.pal.inkSecondary)
+			gui.Text(a.t("folder.batchDeleteSub")).Style(style.FontSize(12), style.TextColor(a.pal.inkSecondary))
 
-			gui.Row(c).FillWidth().Gap(8).AlignItems(gui.Center).Children(func() {
-				gui.Checkbox(c.Key("bdf-inc-subs"), &a.batchDelIncludeSubs, a.t("folder.batchIncludeSubs"))
-				gui.Spacer(c)
+			gui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				gui.Checkbox(incSig, a.t("folder.batchIncludeSubs")).Key("bdf-inc-subs")
+				gui.Spacer()
 			})
-			gui.Row(c).FillWidth().Gap(6).AlignItems(gui.Center).Children(func() {
-				a.toolButton(c, "bdf-all", nil, a.t("folder.batchSelectAll"), false).Padding(3, 8).OnClick(func() {
+			gui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+				a.toolButton("bdf-all", nil, a.t("folder.batchSelectAll"), false).Style(style.Padding(3, 8)).OnClick(func() {
 					for _, f := range a.folders {
 						a.batchDelFolderIDs[f.ID] = true
 					}
+					a.bumpModal()
 				})
-				a.toolButton(c, "bdf-none", nil, a.t("folder.batchClear"), false).Padding(3, 8).OnClick(func() {
+				a.toolButton("bdf-none", nil, a.t("folder.batchClear"), false).Style(style.Padding(3, 8)).OnClick(func() {
 					a.batchDelFolderIDs = map[string]bool{}
+					a.bumpModal()
 				})
 			})
 
-			gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
+			gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.chromeHairline()))
 
-			gui.Scroll(c.Key("bdf-scroll")).Grow(1).FillWidth().Children(func() {
-				gui.Column(c).FillWidth().Gap(2).Padding(4, 0).Children(func() {
-					var renderRows func(list []model.Folder, depth int)
-					renderRows = func(list []model.Folder, depth int) {
-						for _, folder := range list {
-							f := folder
-							fid := f.ID
-							checked := a.batchDelFolderIDs[fid]
-							implied := !checked && effectiveSet[fid]
-							indent := float32(depth * 20)
-							row := gui.ButtonBase(c.Key("bdf-row-"+fid)).
-								FillWidth().
-								Padding(6, 10, 6, 8+indent).
-								Gap(8).
-								Radius(8).
-								AlignItems(gui.Center).
-								OnClick(func() {
-									if a.batchDelFolderIDs[fid] {
-										delete(a.batchDelFolderIDs, fid)
-									} else {
-										a.batchDelFolderIDs[fid] = true
+			smoothScrollView(nil).Key("bdf-scroll").Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+				gui.Dynamic(func() {
+					effectiveSet, _ := computeEffective()
+					gui.Column().Style(style.Width(style.Fill), style.Gap(2), style.Padding(4, 0)).Children(func() {
+						var renderRows func(list []model.Folder, depth int)
+						renderRows = func(list []model.Folder, depth int) {
+							for _, folder := range list {
+								f := folder
+								fid := f.ID
+								checked := a.batchDelFolderIDs[fid]
+								implied := !checked && effectiveSet[fid]
+								indent := float32(depth * 20)
+								row := gui.ButtonBase().Key("bdf-row-"+fid).
+									Style(
+										style.Width(style.Fill), style.Padding(6, 10, 6, 8+indent), style.Gap(8), style.Radius(8), style.Align(style.Center),
+										style.Background(style.Transparent),
+										style.Hover(style.Background(a.pal.surfaceMuted)),
+									).
+									OnClick(func() {
+										if a.batchDelFolderIDs[fid] {
+											delete(a.batchDelFolderIDs, fid)
+										} else {
+											a.batchDelFolderIDs[fid] = true
+										}
+										a.bumpModal()
+									})
+								row.Children(func() {
+									chkBg := a.pal.surfaceMuted
+									if checked {
+										chkBg = a.pal.danger
+									} else if implied {
+										chkBg = style.RGBA(224, 122, 122, 0.45)
+									}
+									gui.Box().Style(style.Width(16), style.Height(16), style.Radius(4), style.Background(chkBg), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+										if checked || implied {
+											gui.Icon(iconCheck).Style(style.Width(10), style.Height(10), style.TextColor(style.Hex("#FFFFFF")))
+										}
+									})
+									icCol := a.pal.inkSecondary
+									if col, ok := a.effectiveFolderColor(fid); ok {
+										icCol = col
+									}
+									gui.Icon(iconFolder).Style(style.Width(14), style.Height(14), style.TextColor(icCol))
+									gui.Text(f.Name).Style(style.FontSize(13), style.TextColor(a.pal.ink), style.Grow(1), style.SingleLine(true))
+									if cnt := a.folderDisplayCount(fid); cnt > 0 {
+										gui.Textf("%d", cnt).Style(style.FontSize(11), style.TextColor(a.pal.inkMuted), style.SingleLine(true))
 									}
 								})
-							rbg := gui.Transparent
-							if row.Hovered() {
-								rbg = a.pal.surfaceMuted
-							}
-							row.Background(rbg).Children(func() {
-								chkBg := a.pal.surfaceMuted
-								if checked {
-									chkBg = a.pal.danger
-								} else if implied {
-									chkBg = gui.RGBA(224, 122, 122, 0.45)
+								if ch := a.folderChildren[fid]; len(ch) > 0 {
+									renderRows(ch, depth+1)
 								}
-								gui.Box(c).Size(16, 16).Radius(4).Background(chkBg).Center().Children(func() {
-									if checked || implied {
-										gui.Icon(c, iconCheck).Size(10, 10).TextColor(gui.Hex("#FFFFFF"))
-									}
-								})
-								icCol := a.pal.inkSecondary
-								if col, ok := a.effectiveFolderColor(fid); ok {
-									icCol = col
-								}
-								gui.Icon(c, iconFolder).Size(14, 14).TextColor(icCol)
-								gui.Text(c, f.Name).FontSize(13).TextColor(a.pal.ink).Grow(1).SingleLine()
-								if cnt := a.folderDisplayCount(fid); cnt > 0 {
-									gui.Text(c, fmt.Sprintf("%d", cnt)).FontSize(11).TextColor(a.pal.inkMuted).SingleLine()
-								}
-							})
-							if ch := a.folderChildren[fid]; len(ch) > 0 {
-								renderRows(ch, depth+1)
 							}
 						}
-					}
-					renderRows(a.folderChildren[""], 0)
+						renderRows(a.folderChildren[""], 0)
+					})
 				})
 			})
 
-			gui.Box(c).FillWidth().Height(1).Background(a.chromeHairline())
-			gui.Row(c).FillWidth().Gap(8).Justify(gui.End).Children(func() {
-				a.arcButton(c, "bdf-cancel", a.t("common.cancel"), false).OnClick(func() {
+			gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.chromeHairline()))
+			gui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Justify(style.End)).Children(func() {
+				a.arcButton("bdf-cancel", a.t("common.cancel"), false).OnClick(func() {
 					a.batchDelFoldersOpen = false
+					a.bumpModal()
 				})
-				a.arcButton(c, "bdf-submit", fmt.Sprintf(a.t("folder.batchDeleteBtn"), selectedCount), true).
-					Disabled(selectedCount == 0).
-					OnClick(func() {
-						a.executeBatchDeleteFolders()
-					})
+				gui.Dynamic(func() {
+					_, selectedCount := computeEffective()
+					a.arcButton("bdf-submit", fmt.Sprintf(a.t("folder.batchDeleteBtn"), selectedCount), true).
+						Disabled(selectedCount == 0).
+						OnClick(func() {
+							a.executeBatchDeleteFolders()
+							a.bumpModal()
+						})
+				})
 			})
 		})
 	})

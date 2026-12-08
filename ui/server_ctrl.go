@@ -409,6 +409,7 @@ func (a *App) refreshPluginMarketplace() {
 	}
 	a.pluginMarketLoading = true
 	a.pluginMarketErr = ""
+	a.bumpSettings()
 	win := a.win
 	run := func() {
 		entries, err := plugin.FetchRegistry(context.Background(), plugin.DefaultRegistryURL)
@@ -421,6 +422,7 @@ func (a *App) refreshPluginMarketplace() {
 			} else {
 				a.pluginMarketErr = ""
 			}
+			a.bumpSettings()
 		}
 		if win == nil {
 			finish()
@@ -444,12 +446,14 @@ func (a *App) installMarketplacePlugin(entry plugin.RegistryEntry) {
 		return
 	}
 	a.pluginMarketBusyID = entry.ID
+	a.bumpSettings()
 	mgr := a.plugins
 	win := a.win
 	run := func() {
 		err := mgr.Install(context.Background(), entry)
 		finish := func() {
 			a.pluginMarketBusyID = ""
+			a.bumpSettings()
 			if err != nil {
 				a.notify(err.Error())
 				return
@@ -482,6 +486,7 @@ func (a *App) uninstallPlugin(id, name string) {
 		return
 	}
 	a.notify(fmt.Sprintf(a.t("plugins.uninstalledDone"), name))
+	a.bumpSettings()
 }
 
 func (a *App) isPluginEnabled(id string) bool {
@@ -561,6 +566,8 @@ func (a *App) startMigrateExternalLibrary() {
 			a.importFailed = 0
 			a.importCurrent = filepath.Base(picked)
 			a.importCancel = cancel
+			a.syncFieldsToSignals()
+			a.bumpToast()
 		})
 		defer cancel()
 
@@ -587,6 +594,7 @@ func (a *App) startMigrateExternalLibrary() {
 				if prog.Current != "" {
 					a.importCurrent = prog.Current
 				}
+				a.bumpToast()
 			})
 		})
 		win.Update(func() {
@@ -796,10 +804,12 @@ func (a *App) submitCloudAuth(register bool) {
 	pass := a.authPassBuf
 	if email == "" || pass == "" {
 		a.authStatusMsg = a.t("account.needCreds")
+		a.bumpSettings()
 		return
 	}
 	a.authBusy = true
 	a.authStatusMsg = a.t("account.signingIn")
+	a.bumpSettings()
 	endpoint := config.DefaultCloudEndpoint + "/api/v1/auth/login"
 	if register {
 		endpoint = config.DefaultCloudEndpoint + "/api/v1/auth/register"
@@ -851,6 +861,7 @@ func (a *App) submitCloudAuth(register bool) {
 			a.authBusy = false
 			if errMsg != "" {
 				a.authStatusMsg = errMsg
+				a.bumpSettings()
 				return
 			}
 			a.accountEmail = out.Email
@@ -867,6 +878,7 @@ func (a *App) submitCloudAuth(register bool) {
 				a.authStatusMsg = a.t("account.verifySent")
 			}
 			a.syncConfigFromState()
+			a.bumpSettings()
 			a.notify(a.authStatusMsg)
 			a.refreshAccountProfile()
 			a.scheduleAutoSync(2 * time.Second)
@@ -895,6 +907,7 @@ func (a *App) submitVerifyEmail() {
 	}
 	a.authBusy = true
 	a.authStatusMsg = a.t("account.signingIn")
+	a.bumpSettings()
 	tok := a.accountToken
 	email := a.accountEmail
 	win := a.win
@@ -930,12 +943,14 @@ func (a *App) submitVerifyEmail() {
 			a.authBusy = false
 			if errMsg != "" {
 				a.authStatusMsg = errMsg
+				a.bumpSettings()
 				return
 			}
 			a.accountVerified = true
 			a.authVerifyCodeBuf = ""
 			a.authStatusMsg = a.t("account.verifyOK")
 			a.syncConfigFromState()
+			a.bumpSettings()
 			a.notify(a.authStatusMsg)
 			a.refreshAccountProfile()
 			a.scheduleAutoSync(2 * time.Second)
@@ -996,6 +1011,7 @@ func (a *App) resendVerifyEmail() {
 			a.authBusy = false
 			if errMsg != "" {
 				a.authStatusMsg = errMsg
+				a.bumpSettings()
 				return
 			}
 			if out.EmailVerified {
@@ -1005,6 +1021,7 @@ func (a *App) resendVerifyEmail() {
 			} else {
 				a.authStatusMsg = a.t("account.verifySent")
 			}
+			a.bumpSettings()
 			a.notify(a.authStatusMsg)
 		}
 		if win == nil {
@@ -1064,9 +1081,11 @@ func (a *App) sendPasswordResetCode() {
 			a.authBusy = false
 			if errMsg != "" {
 				a.authStatusMsg = errMsg
+				a.bumpSettings()
 				return
 			}
 			a.authStatusMsg = a.t("account.resetSent")
+			a.bumpSettings()
 			a.notify(a.authStatusMsg)
 		}
 		if win == nil {
@@ -1136,6 +1155,7 @@ func (a *App) submitPasswordReset() {
 			a.authBusy = false
 			if errMsg != "" {
 				a.authStatusMsg = errMsg
+				a.bumpSettings()
 				return
 			}
 			a.accountEmail = out.Email
@@ -1151,6 +1171,7 @@ func (a *App) submitPasswordReset() {
 			a.authPassBuf = ""
 			a.authStatusMsg = a.t("account.resetOK")
 			a.syncConfigFromState()
+			a.bumpSettings()
 			a.notify(a.authStatusMsg)
 			a.refreshAccountProfile()
 			a.scheduleAutoSync(2 * time.Second)
@@ -1181,6 +1202,7 @@ func (a *App) signOutAccount() {
 	a.authVerifyCodeBuf = ""
 	a.authStatusMsg = ""
 	a.syncConfigFromState()
+	a.bumpSettings()
 	a.notify(a.t("account.signedOut"))
 }
 
@@ -1243,6 +1265,7 @@ func (a *App) refreshAccountProfile() {
 			if changed {
 				a.syncConfigFromState()
 			}
+			a.bumpSettings()
 		})
 	}()
 }
@@ -1279,6 +1302,8 @@ func (a *App) runCloudSync(quiet, pullOnly bool) {
 	if !quiet {
 		a.syncStatusMsg = a.t("sync.syncing")
 	}
+	a.bumpNav()
+	a.bumpSettings()
 	lib := a.lib
 	projs := a.projects
 	exMap := make(map[string]bool, len(a.syncExcludeFolders))
@@ -1314,6 +1339,7 @@ func (a *App) runCloudSync(quiet, pullOnly bool) {
 				if prog.Stage == "uploading" || prog.Stage == "downloading" || prog.Total > 0 {
 					a.syncHidden = false
 				}
+				a.bumpNav()
 			}
 			if win == nil {
 				apply()
@@ -1340,6 +1366,8 @@ func (a *App) runCloudSync(quiet, pullOnly bool) {
 				} else {
 					a.notify(err.Error())
 				}
+				a.bumpNav()
+				a.bumpSettings()
 				return
 			}
 			a.autoSyncFailCount = 0
@@ -1368,6 +1396,8 @@ func (a *App) runCloudSync(quiet, pullOnly bool) {
 				a.autoSyncPending = false
 				a.scheduleAutoSync(2 * time.Second)
 			}
+			a.bumpNav()
+			a.bumpSettings()
 		}
 		if win == nil {
 			finish()
@@ -1600,6 +1630,7 @@ func (a *App) refreshCollabSpaces() {
 			if err == nil {
 				a.collabList = list
 				a.collabLoaded = true
+				a.bumpSettings()
 			}
 		}
 		if win == nil {
@@ -1637,6 +1668,9 @@ func (a *App) createCollabFromTarget(kind, targetID string) {
 	a.syncDone = 0
 	a.syncTotal = 0
 	a.syncCurrent = ""
+	a.bumpModal()
+	a.bumpNav()
+	a.bumpSettings()
 	cfg := rsync.ClientConfig{ServerURL: serverURL, Token: token}
 	win := a.win
 	run := func() {
@@ -1655,6 +1689,7 @@ func (a *App) createCollabFromTarget(kind, targetID string) {
 						a.syncDone = prog.Done
 						a.syncTotal = prog.Total
 						a.syncCurrent = prog.Current
+						a.bumpNav()
 					}
 				})
 			}
@@ -1668,6 +1703,9 @@ func (a *App) createCollabFromTarget(kind, targetID string) {
 			a.syncCurrent = ""
 			if err != nil {
 				a.notify(err.Error())
+				a.bumpModal()
+				a.bumpNav()
+				a.bumpSettings()
 				return
 			}
 			if a.collabLocalMap == nil {
@@ -1677,6 +1715,9 @@ func (a *App) createCollabFromTarget(kind, targetID string) {
 			a.collabLastCode = cs.Code
 			a.syncConfigFromState()
 			a.notify(fmt.Sprintf(a.t("collab.created"), cs.Title, cs.Code))
+			a.bumpModal()
+			a.bumpNav()
+			a.bumpSettings()
 			a.refreshCollabSpaces()
 			a.refreshAccountProfile()
 		}
@@ -1708,6 +1749,8 @@ func (a *App) joinCollabByCode(rawCode string) {
 		return
 	}
 	a.collabBusy = true
+	a.bumpModal()
+	a.bumpSettings()
 	cfg := rsync.ClientConfig{ServerURL: serverURL, Token: token}
 	win := a.win
 	run := func() {
@@ -1716,12 +1759,16 @@ func (a *App) joinCollabByCode(rawCode string) {
 			a.collabBusy = false
 			if err != nil {
 				a.notify(err.Error())
+				a.bumpModal()
+				a.bumpSettings()
 				return
 			}
 			a.collabJoinCode = ""
 			a.pairRecvCode = ""
 			a.pairRecvOpen = false
 			a.notify(fmt.Sprintf(a.t("collab.joined"), cs.Title))
+			a.bumpModal()
+			a.bumpSettings()
 			a.refreshCollabSpaces()
 			a.syncCollabSpaceByID(cs.ID, cs.Kind)
 		}
@@ -1757,6 +1804,8 @@ func (a *App) syncCollabSpaceByID(collabID, kind string) {
 	a.syncDone = 0
 	a.syncTotal = 0
 	a.syncCurrent = ""
+	a.bumpNav()
+	a.bumpSettings()
 	localID := ""
 	if a.collabLocalMap != nil {
 		localID = a.collabLocalMap[collabID]
@@ -1792,6 +1841,8 @@ func (a *App) syncCollabSpaceByID(collabID, kind string) {
 			a.syncCurrent = ""
 			if err != nil {
 				a.notify(err.Error())
+				a.bumpNav()
+				a.bumpSettings()
 				return
 			}
 			if a.collabLocalMap == nil {
@@ -1803,6 +1854,8 @@ func (a *App) syncCollabSpaceByID(collabID, kind string) {
 			}
 			a.reload()
 			a.notify(fmt.Sprintf(a.t("collab.synced"), res.Collab.Title))
+			a.bumpNav()
+			a.bumpSettings()
 			a.refreshCollabSpaces()
 			a.refreshAccountProfile()
 		}
@@ -1829,6 +1882,7 @@ func (a *App) leaveOrDeleteCollabSpace(collabID string) {
 		return
 	}
 	a.collabBusy = true
+	a.bumpSettings()
 	cfg := rsync.ClientConfig{ServerURL: serverURL, Token: token}
 	win := a.win
 	run := func() {
@@ -1837,11 +1891,13 @@ func (a *App) leaveOrDeleteCollabSpace(collabID string) {
 			a.collabBusy = false
 			if err != nil {
 				a.notify(err.Error())
+				a.bumpSettings()
 				return
 			}
 			delete(a.collabLocalMap, collabID)
 			a.syncConfigFromState()
 			a.notify(a.t("collab.left"))
+			a.bumpSettings()
 			a.refreshCollabSpaces()
 		}
 		if win == nil {

@@ -118,6 +118,7 @@ func TestShellLibraryViewRenderingAndSearch(t *testing.T) {
 	}
 	a.assetIndex = 0
 	a.syncInspectorSelection(true)
+	a.bumpUI()
 	tt.Advance(500 * time.Millisecond)
 	if !tt.HasText("1920 × 1080") {
 		t.Fatalf("inspector dimensions missing, texts: %v", tt.Texts())
@@ -140,6 +141,7 @@ func TestShellLibraryViewRenderingAndSearch(t *testing.T) {
 		t.Fatalf("preview modal failed to render")
 	}
 	a.previewOpen = false
+	a.bumpUI()
 	tt.Frame()
 
 	// Test clicking tag in sidebar.
@@ -193,9 +195,11 @@ func TestPairingShareUIControls(t *testing.T) {
 		t.Fatalf("Self-Host sync mode switch failed, provider=%q texts=%v", a.syncProvider, tt.Texts())
 	}
 	a.settingsOpen = false
+	a.bumpSettings()
 
 	// Open standalone receive-by-code modal (also directly accessible from "+ 匯入 -> 接收朋友專案…").
 	a.pairRecvOpen = true
+	a.bumpModal()
 	tt.Frame()
 	if !tt.HasText("連線接收") || !tt.HasText("同 Wi-Fi 偵測") {
 		t.Fatalf("receive pair modal missing, texts: %v", tt.Texts())
@@ -216,6 +220,7 @@ func TestPairingShareUIControls(t *testing.T) {
 
 	// Simulate active pairing code state.
 	a.pairCode = "K7P-4M2"
+	a.bumpModal()
 	tt.Frame()
 	if !tt.HasText("複製配對碼") {
 		t.Fatalf("copy code button missing, texts: %v", tt.Texts())
@@ -280,7 +285,8 @@ func TestRenderScreenshots(t *testing.T) {
 	a.cfg.LibraryPath = filepath.Join(dir, "DesignVault")
 	a.themeMode = "dark"
 
-	save := func(name string, w, h int) {
+	save := func(name string, w, h float32) {
+		a.bumpTheme()
 		tt := gui.NewTester(a.View, w, h)
 		tt.Advance(600 * time.Millisecond)
 		f, err := os.Create(filepath.Join(outDir, name))

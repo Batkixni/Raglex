@@ -81,9 +81,10 @@ func TestBentoInspectorOpenAnchorsClickedCard(t *testing.T) {
 	if !ok {
 		t.Fatalf("failed to find bento rect for target %d", targetIdx)
 	}
-	a.bentoScroll.Y = itemY - 240
+	a.bentoScroll.ScrollTo(0, itemY-240)
 	tt.Frame()
 	tt.Frame()
+	a.syncCardBounds()
 
 	beforeBounds, ok := a.cardBounds[targetID]
 	if !ok || beforeBounds.H <= 0 {
@@ -99,6 +100,7 @@ func TestBentoInspectorOpenAnchorsClickedCard(t *testing.T) {
 		tt.Advance(40 * time.Millisecond)
 	}
 	tt.Frame()
+	a.syncCardBounds()
 
 	if a.bentoCache.cols >= initialCols {
 		t.Fatalf("expected bento cols to shrink when inspector opens: before=%d (stageW=%.1f) after=%d (stageW=%.1f) show=%v inspW=%.1f",
@@ -106,7 +108,7 @@ func TestBentoInspectorOpenAnchorsClickedCard(t *testing.T) {
 	}
 	afterBounds, ok := a.cardBounds[targetID]
 	if !ok || afterBounds.H <= 0 {
-		t.Fatalf("target card %s jumped out of view after inspector opened! scrollY=%.1f", targetID, a.bentoScroll.Y)
+		t.Fatalf("target card %s jumped out of view after inspector opened! scrollY=%.1f", targetID, a.bentoScroll.Y())
 	}
 	afterRelY := afterBounds.Y - a.stageBounds.Y
 	if math.Abs(float64(afterRelY-beforeRelY)) > 4.0 {
@@ -115,11 +117,13 @@ func TestBentoInspectorOpenAnchorsClickedCard(t *testing.T) {
 
 	// Closing inspector widens stage back -> card should remain anchored at the same Y.
 	a.inspectorOpen = false
+	a.bumpUI()
 	tt.Frame()
 	for step := 0; step < 15; step++ {
 		tt.Advance(40 * time.Millisecond)
 	}
 	tt.Frame()
+	a.syncCardBounds()
 
 	if a.bentoCache.cols != initialCols {
 		t.Fatalf("expected bento cols to restore to %d after closing inspector, got %d", initialCols, a.bentoCache.cols)
@@ -152,9 +156,10 @@ func TestMasonryInspectorOpenAnchorsClickedCard(t *testing.T) {
 	if !ok {
 		t.Fatalf("failed to find masonry rect for target %d", targetIdx)
 	}
-	a.masonryScroll.Y = itemY - 260
+	a.masonryScroll.ScrollTo(0, itemY-260)
 	tt.Frame()
 	tt.Frame()
+	a.syncCardBounds()
 
 	beforeBounds, ok := a.cardBounds[targetID]
 	if !ok || beforeBounds.H <= 0 {
@@ -169,16 +174,17 @@ func TestMasonryInspectorOpenAnchorsClickedCard(t *testing.T) {
 		tt.Advance(35 * time.Millisecond)
 		midRect, ok := tt.Find(fmt.Sprintf("Image_%04d.png", targetIdx))
 		if !ok || midRect.H <= 0 {
-			t.Fatalf("step %d: target card %s disappeared mid-animation (scrollY=%.1f, cols=%d)", step, targetID, a.masonryScroll.Y, a.masonryCache.cols)
+			t.Fatalf("step %d: target card %s disappeared mid-animation (scrollY=%.1f, cols=%d)", step, targetID, a.masonryScroll.Y(), a.masonryCache.cols)
 		}
 		if midRect.Y+midRect.H < a.stageBounds.Y || midRect.Y > a.stageBounds.Y+a.stageBounds.H {
 			t.Fatalf("step %d: masonry card left viewport mid-animation: rect=%+v stage=%+v", step, midRect, a.stageBounds)
 		}
 	}
 	tt.Frame()
+	a.syncCardBounds()
 	afterBounds, ok := a.cardBounds[targetID]
 	if !ok || afterBounds.H <= 0 {
-		t.Fatalf("target card %s missing after masonry animation settled (scrollY=%.1f)", targetID, a.masonryScroll.Y)
+		t.Fatalf("target card %s missing after masonry animation settled (scrollY=%.1f)", targetID, a.masonryScroll.Y())
 	}
 	afterRelY := afterBounds.Y - a.stageBounds.Y
 	if math.Abs(float64(afterRelY-beforeRelY)) > 4.0 {
@@ -190,14 +196,14 @@ func TestMasonryInspectorOpenAnchorsClickedCard(t *testing.T) {
 	}
 
 	// Manual scroll should release the anchor cleanly without snapping back.
-	manualY := a.masonryScroll.Y + 900
-	a.masonryScroll.Y = manualY
+	manualY := a.masonryScroll.Y() + 900
+	a.masonryScroll.ScrollTo(0, manualY)
 	tt.Frame()
 	if a.reflowAnchorValid {
 		t.Fatalf("expected manual scroll to release reflowAnchorValid")
 	}
-	if math.Abs(float64(a.masonryScroll.Y-manualY)) > 4.0 {
-		t.Fatalf("expected manual scroll position %.1f to stick, got %.1f", manualY, a.masonryScroll.Y)
+	if math.Abs(float64(a.masonryScroll.Y()-manualY)) > 4.0 {
+		t.Fatalf("expected manual scroll position %.1f to stick, got %.1f", manualY, a.masonryScroll.Y())
 	}
 }
 
@@ -215,9 +221,15 @@ func TestGridInspectorOpenKeepsClickedCardVisible(t *testing.T) {
 
 	targetIdx := 900
 	targetID := a.assets[targetIdx].ID
-	a.grid.ScrollTo(targetIdx, gui.Center)
+	rowH := float32(a.cardSize) + 16
+	if a.showCardCaption {
+		rowH = float32(a.cardSize) + 38 + 16
+	}
+	targetRow := targetIdx / initialCols
+	a.gridScroll.ScrollTo(0, max(float32(0), float32(targetRow)*rowH-300))
 	tt.Frame()
 	tt.Frame()
+	a.syncCardBounds()
 
 	if _, ok := a.cardBounds[targetID]; !ok {
 		t.Fatalf("target card %s not visible before click in grid", targetID)
@@ -229,6 +241,7 @@ func TestGridInspectorOpenKeepsClickedCardVisible(t *testing.T) {
 		tt.Advance(40 * time.Millisecond)
 	}
 	tt.Frame()
+	a.syncCardBounds()
 
 	if a.gridLastCols >= initialCols {
 		t.Fatalf("expected grid cols to shrink when inspector opens: before=%d after=%d", initialCols, a.gridLastCols)
@@ -267,7 +280,7 @@ func TestBoardTrayLibraryVirtualizedAtScale(t *testing.T) {
 		t.Fatalf("expected off-screen tray card #5000 NOT to be mounted (virtualization missing)")
 	}
 	// Scrolling to item #5000 mounts it cleanly and unmounts #0!
-	a.boardTrayScroll.X = 5000 * 108
+	a.boardTrayScroll.ScrollTo(5000*108, 0)
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("Image_5000.png") {

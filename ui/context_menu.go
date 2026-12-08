@@ -1,62 +1,71 @@
 package ui
 
 import (
+	s "github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 )
 
-// popoverMenuOpts returns our curated dark/light popover menu styling:
-// crisp floating panel, soft shadow, 1px hairline border, tight elegant row
-// spacing, and subtle neutral hover fill instead of an overpowering solid pill.
-func (a *App) popoverMenuOpts() gui.PopoverMenuOptions {
-	return gui.PopoverMenuOptions{
-		Panel: func(panel gui.Element) {
-			panel.
-				MinWidth(224).
-				Padding(5).
-				Radius(12).
-				Background(a.popoverSurface()).
-				Border(1, a.chromeHairline()).
-				Shadow(0, 14, 38, 0, a.pal.shadowFloating)
-		},
-		Item: func(row gui.Element) {
-			row.Padding(6, 10).Gap(8).Radius(7)
-			if row.Highlighted() {
-				hoverBg := gui.RGBA(255, 255, 255, 0.085)
-				if !a.dark {
-					hoverBg = gui.RGBA(0, 0, 0, 0.055)
-				}
-				row.Background(hoverBg).TextColor(a.pal.ink)
-			}
-		},
+func (a *App) menuPanelStyle() s.Attr {
+	return s.Of(
+		s.MinWidth(224),
+		s.Padding(5),
+		s.Radius(12),
+		s.Background(a.popoverSurface()),
+		s.BorderWidth(1),
+		s.BorderColor(a.chromeHairline()),
+		s.Shadow(s.BoxShadow{X: 0, Y: 14, Blur: 38, Color: a.pal.shadowFloating}),
+	)
+}
+
+func (a *App) menuItemStyle() s.Attr {
+	hoverBg := s.RGBA(255, 255, 255, 0.085)
+	if !a.dark {
+		hoverBg = s.RGBA(0, 0, 0, 0.055)
 	}
+	return s.Of(
+		s.Padding(6, 10),
+		s.Gap(8),
+		s.Radius(7),
+		s.Hover(s.Background(hoverBg), s.TextColor(a.pal.ink)),
+	)
+}
+
+// styleMenu applies our curated dark/light popover menu look to m.
+func (a *App) styleMenu(m *gui.Menu) {
+	m.Style(a.menuPanelStyle())
+	m.ItemStyle(a.menuItemStyle())
 }
 
 func (a *App) popoverMenuBtnOpts() gui.PopoverMenuButtonOptions {
-	opts := a.popoverMenuOpts()
 	return gui.PopoverMenuButtonOptions{
-		Panel: opts.Panel,
-		Item:  opts.Item,
+		Panel: a.menuPanelStyle(),
+		Item:  a.menuItemStyle(),
 	}
 }
 
-// menuItem creates a sleek Screenshot-6 style menu row with a left outline SVG
-// icon, clean label, optional right-aligned muted keyboard shortcut hint, and
-// optional danger tinting for destructive actions.
+// menuItem creates a sleek menu row with a left outline SVG icon, clean label,
+// optional right-aligned muted keyboard shortcut hint, and optional danger tinting.
 func (a *App) menuItem(m *gui.Menu, icon *gui.SVG, label, shortcut string, danger bool) *gui.MenuItem {
 	it := m.Item(label)
 	if danger {
 		it.Danger()
 	}
 	it.Content(func(x gui.MenuItemContent) {
-		gui.Row(x.Context).FillWidth().Gap(9).AlignItems(gui.Center).Children(func() {
+		gui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
 			if icon != nil {
-				icCol := a.pal.inkSecondary
-				if danger {
-					icCol = a.pal.danger
-				} else if x.Highlighted {
-					icCol = a.pal.ink
-				}
-				gui.Icon(x.Context, icon).Size(14, 14).TextColor(icCol)
+				gui.Icon(icon).Style(
+					s.Width(14),
+					s.Height(14),
+					s.TextColor(func() s.Color {
+						if danger {
+							return a.pal.danger
+						}
+						if x.Highlighted.Get() {
+							return a.pal.ink
+						}
+						return a.pal.inkSecondary
+					}),
+				)
 			}
 			lblCol := a.pal.ink
 			if danger {
@@ -65,9 +74,9 @@ func (a *App) menuItem(m *gui.Menu, icon *gui.SVG, label, shortcut string, dange
 			if x.Disabled {
 				lblCol = a.pal.inkMuted
 			}
-			gui.Text(x.Context, label).FontSize(12.5).TextColor(lblCol).SingleLine().Grow(1)
+			gui.Text(label).Style(s.FontSize(12.5), s.TextColor(lblCol), s.SingleLine(true), s.Grow(1))
 			if shortcut != "" {
-				gui.Text(x.Context, shortcut).FontSize(11).TextColor(a.pal.inkMuted).SingleLine()
+				gui.Text(shortcut).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
 			}
 		})
 	})
@@ -77,17 +86,25 @@ func (a *App) menuItem(m *gui.Menu, icon *gui.SVG, label, shortcut string, dange
 // menuSub creates a sleek submenu trigger row with a left outline SVG icon and
 // crisp label while retaining MyGo's native submenu hover aim-grace & chevron.
 func (a *App) menuSub(m *gui.Menu, icon *gui.SVG, label string, build func(sm *gui.Menu)) *gui.MenuItem {
-	it := m.Submenu(label, build)
+	it := m.Submenu(label, func(sm *gui.Menu) {
+		a.styleMenu(sm)
+		build(sm)
+	})
 	it.Content(func(x gui.MenuItemContent) {
-		gui.Row(x.Context).FillWidth().Gap(9).AlignItems(gui.Center).Children(func() {
+		gui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
 			if icon != nil {
-				icCol := a.pal.inkSecondary
-				if x.Highlighted {
-					icCol = a.pal.ink
-				}
-				gui.Icon(x.Context, icon).Size(14, 14).TextColor(icCol)
+				gui.Icon(icon).Style(
+					s.Width(14),
+					s.Height(14),
+					s.TextColor(func() s.Color {
+						if x.Highlighted.Get() {
+							return a.pal.ink
+						}
+						return a.pal.inkSecondary
+					}),
+				)
 			}
-			gui.Text(x.Context, label).FontSize(12.5).TextColor(a.pal.ink).SingleLine().Grow(1)
+			gui.Text(label).Style(s.FontSize(12.5), s.TextColor(a.pal.ink), s.SingleLine(true), s.Grow(1))
 		})
 	})
 	return it
@@ -98,15 +115,23 @@ func (a *App) menuSub(m *gui.Menu, icon *gui.SVG, label string, build func(sm *g
 func (a *App) menuRadio(m *gui.Menu, label string, checked bool) *gui.MenuItem {
 	it := m.Item(label).Radio(checked)
 	it.Content(func(x gui.MenuItemContent) {
-		gui.Row(x.Context).FillWidth().Gap(8).AlignItems(gui.Center).Children(func() {
-			fg := a.pal.ink
-			if !checked && !x.Highlighted {
-				fg = a.pal.inkSecondary
-			}
-			t := gui.Text(x.Context, label).FontSize(12.5).TextColor(fg).SingleLine().Grow(1)
+		gui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			weight := s.Regular
 			if checked {
-				t.Bold()
+				weight = s.Bold
 			}
+			gui.Text(label).Style(
+				s.FontSize(12.5),
+				s.FontWeight(weight),
+				s.TextColor(func() s.Color {
+					if checked || x.Highlighted.Get() {
+						return a.pal.ink
+					}
+					return a.pal.inkSecondary
+				}),
+				s.SingleLine(true),
+				s.Grow(1),
+			)
 		})
 	})
 	return it

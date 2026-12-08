@@ -4,13 +4,14 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 )
 
 type gotoEntry struct {
 	id       string
 	icon     *gui.SVG
-	tint     *gui.Color
+	tint     *style.Color
 	label    string
 	kindText string
 	run      func()
@@ -20,6 +21,7 @@ func (a *App) openGotoModal() {
 	a.gotoQuery = ""
 	a.gotoIndex = 0
 	a.gotoOpen = true
+	a.bumpModal()
 }
 
 func (a *App) buildGotoEntries() []gotoEntry {
@@ -40,7 +42,7 @@ func (a *App) buildGotoEntries() []gotoEntry {
 		if !match(fullPath) {
 			continue
 		}
-		var tint *gui.Color
+		var tint *style.Color
 		if col, ok := a.effectiveFolderColor(folder.ID); ok {
 			cCopy := col
 			tint = &cCopy
@@ -65,7 +67,7 @@ func (a *App) buildGotoEntries() []gotoEntry {
 		if !match(tag.Name) {
 			continue
 		}
-		var tint *gui.Color
+		var tint *style.Color
 		if a.showTagColors && tag.Color != "" {
 			if col, ok := parseHexColor(tag.Color); ok {
 				cCopy := col
@@ -199,127 +201,136 @@ func (a *App) buildGotoEntries() []gotoEntry {
 	return out
 }
 
-func (a *App) gotoModal(c *gui.Context) {
-	if !a.gotoOpen {
-		return
-	}
-	entries := a.buildGotoEntries()
-	if len(entries) == 0 {
-		a.gotoIndex = 0
-	} else {
-		if a.gotoIndex < 0 {
-			a.gotoIndex = len(entries) - 1
-		} else if a.gotoIndex >= len(entries) {
-			a.gotoIndex = 0
-		}
-	}
+func (a *App) gotoModal() {
+	openSig := a.wireBool(&a.gotoOpen)
+	querySig := a.wireString(&a.gotoQuery)
 
-	execute := func(idx int) {
-		if idx >= 0 && idx < len(entries) {
-			fn := entries[idx].run
-			a.gotoOpen = false
-			if fn != nil {
-				fn()
-			}
-		}
-	}
-
-	openProxy := a.gotoOpen
-	gui.DialogBase(c.Key("goto-palette-modal"), &openProxy, func(backdrop, panel gui.Element) {
-		backdrop.Background(gui.RGBA(0, 0, 0, 0.52))
-		panel.
-			Width(540).
-			MaxHeight(520).
-			Radius(radiusSurface).
-			Clip().
-			Background(a.popoverSurface()).
-			Border(1, a.chromeHairline()).
-			Shadow(0, 24, 64, 0, a.pal.shadowFloating)
+	gui.DialogBase(openSig, func(backdrop, panel gui.Element) {
+		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.52)))
+		panel.Style(
+			style.Width(540),
+			style.MaxHeight(520),
+			style.Radius(radiusSurface),
+			style.Overflow(style.Clip),
+			style.Background(a.popoverSurface()),
+			style.BorderWidth(1),
+			style.BorderColor(a.chromeHairline()),
+			style.Shadow(style.BoxShadow{X: 0, Y: 24, Blur: 64, Color: a.pal.shadowFloating}),
+		)
 		applyBlurReveal(panel, "goto-modal", 0)
 
+		executeIdx := func(idx int) {
+			list := a.buildGotoEntries()
+			if idx >= 0 && idx < len(list) {
+				fn := list[idx].run
+				a.gotoOpen = false
+				openSig.Set(false)
+				if fn != nil {
+					fn()
+				}
+				a.bumpUI()
+			}
+		}
+
 		panel.OnShortcut(0, gui.KeyDown, func() {
-			if len(entries) > 0 {
-				a.gotoIndex = (a.gotoIndex + 1) % len(entries)
+			list := a.buildGotoEntries()
+			if len(list) > 0 {
+				a.gotoIndex = (a.gotoIndex + 1) % len(list)
+				a.bumpModal()
 			}
 		})
 		panel.OnShortcut(0, gui.KeyUp, func() {
-			if len(entries) > 0 {
-				a.gotoIndex = (a.gotoIndex - 1 + len(entries)) % len(entries)
+			list := a.buildGotoEntries()
+			if len(list) > 0 {
+				a.gotoIndex = (a.gotoIndex - 1 + len(list)) % len(list)
+				a.bumpModal()
 			}
 		})
 		panel.OnShortcut(0, gui.KeyEnter, func() {
-			execute(a.gotoIndex)
+			executeIdx(a.gotoIndex)
 		})
+		if mods, key, ok := a.shortcutBinding("quick_goto"); ok {
+			panel.OnShortcut(mods, key, func() {
+				a.gotoOpen = false
+				openSig.Set(false)
+				a.bumpModal()
+			})
+		}
 
-		gui.Column(c).FillWidth().Padding(16).Gap(12).Children(func() {
-			// Clean Go To header matching reference screenshot.
-			gui.Row(c).FillWidth().AlignItems(gui.Center).Children(func() {
-				gui.Text(c, a.t("goto.title")).FontSize(16).Bold().TextColor(a.pal.ink).Grow(1)
-				a.iconButton(c, "goto-close", iconX, a.t("common.close"), false).OnClick(func() {
+		gui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).Children(func() {
+			gui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+				gui.Text(a.t("goto.title")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.ink), style.Grow(1))
+				a.iconButton("goto-close", iconX, a.t("common.close"), false).OnClick(func() {
 					a.gotoOpen = false
+					openSig.Set(false)
+					a.bumpModal()
 				})
 			})
 
-			// Auto-focused search input with crisp #FF5C33 focus frame.
-			gui.Box(c).
-				FillWidth().
-				Radius(radiusControl).
-				Border(1.5, a.pal.controlOn).
-				Background(a.pal.canvas).
-				Padding(2).
+			gui.Box().
+				Style(style.Width(style.Fill), style.Radius(radiusControl), style.BorderWidth(1.5), style.BorderColor(a.pal.controlOn), style.Background(a.pal.canvas), style.Padding(2)).
 				Children(func() {
-					gui.TextInput(c.Key("goto-query"), &a.gotoQuery).
+					gui.TextInput(querySig).
 						Placeholder(a.t("goto.placeholder")).
+						OnSubmit(func() { executeIdx(a.gotoIndex) }).
+						Key("goto-query").
 						AutoFocus().
-						FillWidth().
-						OnChange(func() { a.gotoIndex = 0 }).
-						OnSubmit(func() { execute(a.gotoIndex) })
+						Style(style.Width(style.Fill)).
+						OnChange(func() {
+							a.gotoQuery = querySig.Peek()
+							a.gotoIndex = 0
+							a.bumpModal()
+						})
 				})
 
-			// Scrollable results list.
-			if len(entries) == 0 {
-				gui.Box(c).FillWidth().Padding(24).Center().Children(func() {
-					gui.Text(c, a.t("goto.empty")).FontSize(12).TextColor(a.pal.inkMuted)
-				})
-			} else {
-				gui.Scroll(c.Key("goto-results-scroll")).MaxHeight(360).FillWidth().Children(func() {
-					gui.Column(c).FillWidth().Gap(3).Children(func() {
+			gui.Dynamic(func() {
+				querySig.Get()
+				a.modalRev.Get()
+				entries := a.buildGotoEntries()
+				if a.gotoIndex >= len(entries) {
+					a.gotoIndex = 0
+				}
+				if len(entries) == 0 {
+					gui.Box().Style(style.Width(style.Fill), style.Padding(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						gui.Text(a.t("goto.empty")).Style(style.FontSize(12), style.TextColor(a.pal.inkMuted))
+					})
+					return
+				}
+				smoothScrollView(nil).Key("goto-results-scroll").Style(style.MaxHeight(360), style.Width(style.Fill)).Children(func() {
+					gui.Column().Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
 						for i, ent := range entries {
 							idx := i
 							item := ent
 							active := idx == a.gotoIndex
-							btn := gui.ButtonBase(c.Key(fmt.Sprintf("goto-row-%s", item.id))).
-								FillWidth().
-								Padding(9, 12).
-								Gap(10).
-								Radius(10).
-								AlignItems(gui.Center).
-								OnClick(func() { execute(idx) })
-							bg := gui.Transparent
+							bg := style.Transparent
 							fg := a.pal.inkSecondary
+							hoverBg := a.pal.surfaceRaised
 							if active {
 								bg = a.pal.surfaceMuted
 								fg = a.pal.ink
-							} else if btn.Hovered() {
-								bg = a.pal.surfaceRaised
-								fg = a.pal.ink
+								hoverBg = a.pal.surfaceMuted
 							}
-							btn.Background(bg).Children(func() {
+							btn := gui.ButtonBase().Key(fmt.Sprintf("goto-row-%s", item.id)).
+								Style(
+									style.Width(style.Fill), style.Padding(9, 12), style.Gap(10), style.Radius(10), style.Align(style.Center),
+									style.Background(bg),
+									style.TextColor(fg),
+									style.Hover(style.Background(hoverBg), style.TextColor(a.pal.ink)),
+								).
+								OnClick(func() { executeIdx(idx) })
+							btn.Children(func() {
 								icCol := fg
 								if item.tint != nil {
 									icCol = *item.tint
 								}
-								gui.Icon(c, item.icon).Size(15, 15).TextColor(icCol)
-								gui.Text(c, item.label).FontSize(13).Bold().TextColor(fg).Grow(1).SingleLine()
-								gui.Text(c, item.kindText).FontSize(11).TextColor(a.pal.inkMuted).SingleLine()
+								gui.Icon(item.icon).Style(style.Width(15), style.Height(15), style.TextColor(icCol))
+								gui.Text(item.label).Style(style.FontSize(13), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true))
+								gui.Text(item.kindText).Style(style.FontSize(11), style.TextColor(a.pal.inkMuted), style.SingleLine(true))
 							})
 						}
 					})
 				})
-			}
+			})
 		})
 	})
-	if !openProxy {
-		a.gotoOpen = false
-	}
 }

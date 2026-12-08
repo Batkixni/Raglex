@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	gui "github.com/egoist/mygo/ui"
 
 	"raglex/internal/model"
@@ -134,41 +135,36 @@ func (a *App) stackMembers(stackID string) []model.Asset {
 
 // stackBanner renders the header bar shown when inspecting the expanded versions
 // inside an Asset Stack.
-func (a *App) stackBanner(c *gui.Context) {
+func (a *App) stackBanner() {
 	st, ok := a.stackByID[a.openStackID]
 	if !ok {
 		return
 	}
-	gui.Row(c.Key("stack-open-banner")).
-		Padding(8, 14).
-		Gap(10).
-		Radius(radiusPanel).
-		Background(a.pal.surface).
-		AlignItems(gui.Center).
-		Transition(gui.ElementTransition{
-			Animation: &springSmooth,
-			Enter:     &gui.Motion{Y: -6, Opacity: 0, Collapse: true},
-			Exit:      &gui.Motion{Y: -6, Opacity: 0, Collapse: true},
-		}).
+	stAttrs := []s.Attr{s.Padding(8, 14), s.Gap(10), s.Radius(radiusPanel), s.Background(a.pal.surface), s.Align(s.Center)}
+	if a.shouldAnimateKey("stack-banner", a.openStackID) {
+		stAttrs = append(stAttrs, s.Enter(s.Y(-6), s.Opacity(0)), gui.Animate(&gui.Transition{Animation: springSmooth, Opacity: true, Pose: true}))
+	}
+	gui.Row().Key("stack-open-banner").
+		Style(stAttrs...).
 		Children(func() {
-			a.toolButton(c, "stack-back-btn", iconArrowLeft, a.t("stack.back"), false).OnClick(func() {
+			a.toolButton("stack-back-btn", iconArrowLeft, a.t("stack.back"), false).OnClick(func() {
 				a.closeStackView()
+				a.bumpUI()
 			})
-			gui.Icon(c, iconLayers).Size(15, 15).TextColor(a.pal.ink)
-			gui.Text(c, fmt.Sprintf(a.t("stack.banner"), st.Name, len(st.AssetIDs))).
-				FontSize(13).
-				Bold().
-				TextColor(a.pal.ink)
-			gui.Spacer(c)
-			a.toolButton(c, "stack-ungroup-btn", iconUngroup, a.t("stack.ungroup"), false).OnClick(func() {
+			gui.Icon(iconLayers).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.ink))
+			gui.Text(fmt.Sprintf(a.t("stack.banner"), st.Name, len(st.AssetIDs))).
+				Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.ink))
+			gui.Spacer()
+			a.toolButton("stack-ungroup-btn", iconUngroup, a.t("stack.ungroup"), false).OnClick(func() {
 				a.ungroupStack(st.ID)
+				a.bumpUI()
 			})
 		})
 }
 
 // previewStackStrip renders a sleek bottom version switcher inside the Inline
 // Preview whenever the active asset belongs to a version stack.
-func (a *App) previewStackStrip(c *gui.Context, active model.Asset) {
+func (a *App) previewStackStrip(active model.Asset) {
 	if active.StackID == "" {
 		return
 	}
@@ -177,18 +173,12 @@ func (a *App) previewStackStrip(c *gui.Context, active model.Asset) {
 		return
 	}
 	st := a.stackByID[active.StackID]
-	gui.Row(c.Key("preview-stack-strip")).
-		Padding(8, 12).
-		Gap(8).
-		Radius(radiusPanel).
-		Background(a.pal.surface).
-		AlignItems(gui.Center).
+	gui.Row().Key("preview-stack-strip").
+		Style(s.Padding(8, 12), s.Gap(8), s.Radius(radiusPanel), s.Background(a.pal.surface), s.Align(s.Center)).
 		Children(func() {
-			gui.Icon(c, iconLayers).Size(14, 14).TextColor(a.pal.inkSecondary)
-			gui.Text(c, fmt.Sprintf("%s (%d)", a.t("stack.versions"), len(members))).
-				FontSize(11).
-				Bold().
-				TextColor(a.pal.inkSecondary)
+			gui.Icon(iconLayers).Style(s.Width(14), s.Height(14), s.TextColor(a.pal.inkSecondary))
+			gui.Text(fmt.Sprintf("%s (%d)", a.t("stack.versions"), len(members))).
+				Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.inkSecondary))
 			for i, m := range members {
 				item := m
 				isCur := item.ID == active.ID
@@ -202,21 +192,21 @@ func (a *App) previewStackStrip(c *gui.Context, active model.Asset) {
 					bg = a.pal.controlOn
 					fg = a.pal.controlGlyph
 				}
-				gui.ButtonBase(c.Key("pstack-"+item.ID)).
-					Padding(5, 10).
-					Radius(radiusPill).
-					Background(bg).
+				gui.ButtonBase().Key("pstack-"+item.ID).
+					Style(s.Padding(5, 10), s.Radius(radiusPill), s.Background(bg)).
 					OnClick(func() {
 						a.openPreview(item)
+						a.bumpUI()
 					}).
 					Children(func() {
-						gui.Text(c, lbl).FontSize(11).Bold().TextColor(fg).SingleLine()
+						gui.Text(lbl).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(fg), s.SingleLine(true))
 					})
 			}
 			if active.ID != st.CoverID {
-				gui.Spacer(c)
-				a.toolButton(c, "pstack-set-cover", iconCheck, a.t("stack.setCover"), false).OnClick(func() {
+				gui.Spacer()
+				a.toolButton("pstack-set-cover", iconCheck, a.t("stack.setCover"), false).OnClick(func() {
 					a.setStackCover(st.ID, active.ID)
+					a.bumpUI()
 				})
 			}
 		})
