@@ -69,6 +69,8 @@ func (a *App) View() {
 		a.editProjectModal()
 		a.editTagModal()
 		a.editFolderModal()
+		a.folderIconModal()
+		a.moveFolderModal()
 		a.deleteFolderModal()
 		a.batchDeleteFoldersModal()
 		a.deleteAssetModal()

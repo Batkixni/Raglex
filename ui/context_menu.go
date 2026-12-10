@@ -18,15 +18,10 @@ func (a *App) menuPanelStyle() s.Attr {
 }
 
 func (a *App) menuItemStyle() s.Attr {
-	hoverBg := s.RGBA(255, 255, 255, 0.085)
-	if !a.dark {
-		hoverBg = s.RGBA(0, 0, 0, 0.055)
-	}
 	return s.Of(
 		s.Padding(6, 10),
 		s.Gap(8),
 		s.Radius(7),
-		s.Hover(s.Background(hoverBg), s.TextColor(a.pal.ink)),
 	)
 }
 
@@ -43,6 +38,18 @@ func (a *App) popoverMenuBtnOpts() gui.PopoverMenuButtonOptions {
 	}
 }
 
+func (a *App) menuDangerHighlightColor() s.Color {
+	if a.dark {
+		return s.Hex("#B91C1C")
+	}
+	return s.Hex("#FCA5A5")
+}
+
+func (a *App) menuShortcutHighlightColor() s.Color {
+	c := a.pal.controlGlyph
+	return s.RGBA(c.R, c.G, c.B, 0.68)
+}
+
 // menuItem creates a sleek menu row with a left outline SVG icon, clean label,
 // optional right-aligned muted keyboard shortcut hint, and optional danger tinting.
 func (a *App) menuItem(m *gui.Menu, icon *gui.SVG, label, shortcut string, danger bool) *gui.MenuItem {
@@ -57,26 +64,50 @@ func (a *App) menuItem(m *gui.Menu, icon *gui.SVG, label, shortcut string, dange
 					s.Width(14),
 					s.Height(14),
 					s.TextColor(func() s.Color {
+						if x.Highlighted.Get() {
+							if danger {
+								return a.menuDangerHighlightColor()
+							}
+							return a.pal.controlGlyph
+						}
 						if danger {
 							return a.pal.danger
-						}
-						if x.Highlighted.Get() {
-							return a.pal.ink
 						}
 						return a.pal.inkSecondary
 					}),
 				)
 			}
-			lblCol := a.pal.ink
-			if danger {
-				lblCol = a.pal.danger
-			}
-			if x.Disabled {
-				lblCol = a.pal.inkMuted
-			}
-			gui.Text(label).Style(s.FontSize(12.5), s.TextColor(lblCol), s.SingleLine(true), s.Grow(1))
+			gui.Text(label).Style(
+				s.FontSize(12.5),
+				s.TextColor(func() s.Color {
+					if x.Disabled {
+						return a.pal.inkMuted
+					}
+					if x.Highlighted.Get() {
+						if danger {
+							return a.menuDangerHighlightColor()
+						}
+						return a.pal.controlGlyph
+					}
+					if danger {
+						return a.pal.danger
+					}
+					return a.pal.ink
+				}),
+				s.SingleLine(true),
+				s.Grow(1),
+			)
 			if shortcut != "" {
-				gui.Text(shortcut).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
+				gui.Text(shortcut).Style(
+					s.FontSize(11),
+					s.TextColor(func() s.Color {
+						if x.Highlighted.Get() {
+							return a.menuShortcutHighlightColor()
+						}
+						return a.pal.inkMuted
+					}),
+					s.SingleLine(true),
+				)
 			}
 		})
 	})
@@ -98,20 +129,30 @@ func (a *App) menuSub(m *gui.Menu, icon *gui.SVG, label string, build func(sm *g
 					s.Height(14),
 					s.TextColor(func() s.Color {
 						if x.Highlighted.Get() {
-							return a.pal.ink
+							return a.pal.controlGlyph
 						}
 						return a.pal.inkSecondary
 					}),
 				)
 			}
-			gui.Text(label).Style(s.FontSize(12.5), s.TextColor(a.pal.ink), s.SingleLine(true), s.Grow(1))
+			gui.Text(label).Style(
+				s.FontSize(12.5),
+				s.TextColor(func() s.Color {
+					if x.Highlighted.Get() {
+						return a.pal.controlGlyph
+					}
+					return a.pal.ink
+				}),
+				s.SingleLine(true),
+				s.Grow(1),
+			)
 		})
 	})
 	return it
 }
 
 // menuRadio creates a clean radio-selectable menu row with an active check dot
-// and muted-on-hover styling that keeps text legible against our subtle highlight.
+// and high-contrast highlighted foreground text.
 func (a *App) menuRadio(m *gui.Menu, label string, checked bool) *gui.MenuItem {
 	it := m.Item(label).Radio(checked)
 	it.Content(func(x gui.MenuItemContent) {
@@ -124,7 +165,10 @@ func (a *App) menuRadio(m *gui.Menu, label string, checked bool) *gui.MenuItem {
 				s.FontSize(12.5),
 				s.FontWeight(weight),
 				s.TextColor(func() s.Color {
-					if checked || x.Highlighted.Get() {
+					if x.Highlighted.Get() {
+						return a.pal.controlGlyph
+					}
+					if checked {
 						return a.pal.ink
 					}
 					return a.pal.inkSecondary

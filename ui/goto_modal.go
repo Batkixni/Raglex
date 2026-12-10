@@ -49,7 +49,7 @@ func (a *App) buildGotoEntries() []gotoEntry {
 		}
 		out = append(out, gotoEntry{
 			id:       "folder:" + folder.ID,
-			icon:     iconFolder,
+			icon:     folderIconSVG(folder.Icon),
 			tint:     tint,
 			label:    fullPath,
 			kindText: a.t("shell.folders"),

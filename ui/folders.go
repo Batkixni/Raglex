@@ -229,7 +229,22 @@ func (a *App) openEditFolderModal(f model.Folder) {
 	a.editFolderName = f.Name
 	a.editFolderParentID = f.ParentID
 	a.editFolderColor = f.Color
+	a.editFolderIcon = f.Icon
 	a.editFolderOpen = true
+	a.bumpModal()
+}
+
+func (a *App) openFolderIconModal(f model.Folder) {
+	a.folderIconID = f.ID
+	a.folderIconOpen = true
+	a.bumpModal()
+}
+
+func (a *App) openMoveFolderModal(f model.Folder) {
+	a.moveFolderID = f.ID
+	a.moveFolderQuery = ""
+	a.moveFolderOpen = true
+	a.syncFieldsToSignals()
 	a.bumpModal()
 }
 
@@ -254,6 +269,7 @@ func (a *App) saveEditFolder() {
 		return
 	}
 	_ = a.lib.SetFolderColor(a.editFolderID, a.editFolderColor)
+	_ = a.lib.SetFolderIcon(a.editFolderID, a.editFolderIcon)
 	if a.editFolderParentID != "" {
 		if a.expandedFolders == nil {
 			a.expandedFolders = map[string]bool{}
@@ -269,6 +285,17 @@ func (a *App) setFolderColor(id, hex string) {
 		return
 	}
 	if err := a.lib.SetFolderColor(id, hex); err != nil {
+		a.status = err.Error()
+		return
+	}
+	a.reload()
+}
+
+func (a *App) setFolderIcon(id, iconID string) {
+	if a.lib == nil || id == "" {
+		return
+	}
+	if err := a.lib.SetFolderIcon(id, iconID); err != nil {
 		a.status = err.Error()
 		return
 	}
@@ -687,22 +714,14 @@ func (a *App) buildFolderContextMenu(m *gui.Menu, f model.Folder) {
 		}
 	}
 
-	// Move to parent submenu (cycle-safe).
-	forbidden := a.folderDescendantSet(folderID)
-	a.menuSub(m, iconFolder, a.t("folder.moveTo"), func(sm *gui.Menu) {
-		a.menuRadio(sm, a.t("folder.noParent"), f.ParentID == "").OnClick(func() {
-			a.moveFolderParent(folderID, "")
-		})
-		sm.Separator()
-		for _, cand := range a.folders {
-			cnd := cand
-			if forbidden[cnd.ID] {
-				continue
-			}
-			a.menuRadio(sm, a.folderFullPath(cnd.ID), f.ParentID == cnd.ID).OnClick(func() {
-				a.moveFolderParent(folderID, cnd.ID)
-			})
-		}
+	// Move to parent via searchable hierarchical folder picker modal.
+	a.menuItem(m, iconFolder, a.t("folder.moveTo")+"…", "", false).OnClick(func() {
+		a.openMoveFolderModal(f)
+	})
+
+	// Custom folder icon picker.
+	a.menuItem(m, folderIconSVG(f.Icon), a.t("folder.changeIcon"), "", false).OnClick(func() {
+		a.openFolderIconModal(f)
 	})
 
 	// Folder color submenu.
@@ -776,7 +795,7 @@ func (a *App) tintedFolderChip(key string, f model.Folder, onRemove func()) {
 			if col, ok := a.effectiveFolderColor(f.ID); ok {
 				iconCol = col
 			}
-			gui.Icon(iconFolder).Style(style.Width(12), style.Height(12), style.TextColor(iconCol))
+			gui.Icon(folderIconSVG(f.Icon)).Style(style.Width(12), style.Height(12), style.TextColor(iconCol))
 			gui.Text(a.folderFullPath(f.ID)).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(fg), style.SingleLine(true))
 			if onRemove != nil {
 				gui.ButtonBase().Key(key+"-rm").
@@ -794,9 +813,232 @@ func (a *App) tintedFolderChip(key string, f model.Folder, onRemove func()) {
 		})
 }
 
-// editFolderModal edits a folder's name, parent folder, and color.
+// folderIconPickerGrid renders a crisp wrapped grid of studio vector icons
+// tinted with the folder's active color when selected.
+func (a *App) folderIconPickerGrid(keyPrefix, selectedIcon, colorHex string, onPick func(iconID string)) {
+	tintCol, hasTint := parseHexColor(colorHex)
+	gui.Row().Style(style.Width(style.Fill), style.Gap(5), style.Wrap(true)).Children(func() {
+		for _, opt := range folderIconChoices {
+			it := opt
+			active := selectedIcon == it.id
+			bg := a.pal.surface
+			fg := a.pal.inkSecondary
+			hoverBg := a.pal.surfaceMuted
+			borderCol := a.chromeHairline()
+			borderW := float32(1)
+			if active {
+				bg = a.pal.surfaceActive
+				fg = a.pal.ink
+				borderCol = a.pal.controlOn
+				borderW = 1.5
+				if hasTint {
+					fg = tintCol
+					borderCol = tintCol
+				}
+			}
+			tip := it.name
+			if it.id == "" {
+				tip = a.t("folder.iconDefault")
+			}
+			gui.ButtonBase().Key(keyPrefix+"-"+it.id).
+				Style(
+					style.Width(34), style.Height(34), style.Radius(9),
+					style.Align(style.Center), style.Justify(style.Center),
+					style.Background(bg), style.TextColor(fg),
+					style.BorderWidth(borderW), style.BorderColor(borderCol),
+					style.Hover(style.Background(hoverBg), style.TextColor(a.pal.ink)),
+					style.Pressed(style.Scale(0.94)),
+					gui.Animate(&gui.Transition{Animation: animFast, Colors: true, Pose: true}),
+				).
+				Label(tip).
+				Tooltip(tip).
+				OnClick(func() { onPick(it.id) }).
+				Children(func() {
+					gui.Icon(it.svg).Style(style.Width(16), style.Height(16))
+				})
+		}
+	})
+}
+
+// folderIconModal provides instant 1-click custom icon selection from the
+// folder right-click menu.
+func (a *App) folderIconModal() {
+	a.styledDialog("folder-icon-modal", &a.folderIconOpen, 412, 0, func(_ gui.Element) {
+		a.ensureFolderTree()
+		f, ok := a.folderByID[a.folderIconID]
+		if !ok {
+			return
+		}
+		gui.Column().Style(style.Padding(20, 22), style.Gap(14)).Children(func() {
+			gui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				icCol := a.pal.ink
+				if col, ok := a.effectiveFolderColor(f.ID); ok {
+					icCol = col
+				}
+				gui.Icon(folderIconSVG(f.Icon)).Style(style.Width(17), style.Height(17), style.TextColor(icCol))
+				gui.Text(a.t("folder.icon")+" · "+f.Name).Style(style.FontSize(15), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true))
+				a.iconButton("fi-close", iconX, a.t("common.close"), false).OnClick(func() {
+					a.folderIconOpen = false
+					a.bumpModal()
+				})
+			})
+
+			gui.Dynamic(func() {
+				a.modalRev.Get()
+				a.navRev.Get()
+				cur, ok := a.folderByID[a.folderIconID]
+				if !ok {
+					return
+				}
+				a.folderIconPickerGrid("fi-grid", cur.Icon, cur.Color, func(iconID string) {
+					a.setFolderIcon(cur.ID, iconID)
+					a.folderIconOpen = false
+					a.bumpModal()
+				})
+			})
+		})
+	})
+}
+
+// moveFolderModal replaces the oversized flat submenu with a clean, searchable,
+// scrollable hierarchical folder tree picker.
+func (a *App) moveFolderModal() {
+	a.styledDialog("move-folder-modal", &a.moveFolderOpen, 440, 500, func(_ gui.Element) {
+		a.ensureFolderTree()
+		src, ok := a.folderByID[a.moveFolderID]
+		if !ok {
+			return
+		}
+		qSig := a.wireString(&a.moveFolderQuery)
+		gui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20, 22), style.Gap(12)).Children(func() {
+			gui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				icCol := a.pal.ink
+				if col, ok := a.effectiveFolderColor(src.ID); ok {
+					icCol = col
+				}
+				gui.Icon(folderIconSVG(src.Icon)).Style(style.Width(16), style.Height(16), style.TextColor(icCol))
+				gui.Text(a.t("folder.moveTo")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.Grow(1), style.SingleLine(true))
+				a.iconButton("mf-close", iconX, a.t("common.close"), false).OnClick(func() {
+					a.moveFolderOpen = false
+					a.bumpModal()
+				})
+			})
+			gui.Text(fmt.Sprintf(a.t("folder.moveToSub"), src.Name)).Style(style.FontSize(12), style.TextColor(a.pal.inkSecondary), style.SingleLine(true))
+
+			gui.SearchField(qSig).
+				Placeholder(a.t("folder.moveToSearch")).
+				Key("mf-search").
+				AutoFocus().
+				OnChange(func() {
+					a.moveFolderQuery = qSig.Peek()
+					a.bumpModal()
+				}).
+				Style(style.Width(style.Fill))
+
+			gui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.chromeHairline()))
+
+			smoothScrollView(nil).Key("mf-scroll").Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+				gui.Dynamic(func() {
+					a.modalRev.Get()
+					a.navRev.Get()
+					a.ensureFolderTree()
+					cur, ok := a.folderByID[a.moveFolderID]
+					if !ok {
+						return
+					}
+					forbidden := a.folderDescendantSet(cur.ID)
+					q := strings.ToLower(strings.TrimSpace(a.moveFolderQuery))
+
+					renderDestRow := func(key string, targetID string, icon *gui.SVG, iconCol style.Color, label string, sub string, depth int, active bool) {
+						indent := float32(depth * 16)
+						bg := style.Transparent
+						if active {
+							bg = a.pal.surfaceActive
+						}
+						gui.ButtonBase().Key(key).
+							Style(
+								style.Width(style.Fill), style.Padding(7, 10, 7, 10+indent), style.Gap(8), style.Radius(9), style.Align(style.Center),
+								style.Background(bg),
+								style.Hover(style.Background(a.pal.surfaceMuted)),
+							).
+							OnClick(func() {
+								a.moveFolderParent(cur.ID, targetID)
+								a.moveFolderOpen = false
+								a.bumpModal()
+							}).
+							Children(func() {
+								gui.Icon(icon).Style(style.Width(14), style.Height(14), style.TextColor(iconCol))
+								gui.Text(label).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(a.pal.ink), style.SingleLine(true), style.Grow(1))
+								if sub != "" {
+									gui.Text(sub).Style(style.FontSize(11), style.TextColor(a.pal.inkMuted), style.SingleLine(true), style.MaxWidth(150))
+								}
+								if active {
+									gui.Icon(iconCheck).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.controlOn))
+								}
+							})
+					}
+
+					gui.Column().Style(style.Width(style.Fill), style.Gap(2), style.Padding(4, 0)).Children(func() {
+						// Pinned root destination.
+						if q == "" || strings.Contains(strings.ToLower(a.t("folder.noParent")), q) {
+							renderDestRow("mf-root", "", iconHome, a.pal.inkSecondary, a.t("folder.noParent"), "", 0, cur.ParentID == "")
+						}
+						if q != "" {
+							// Flat filtered search results showing full breadcrumb path.
+							var walkFlat func(list []model.Folder)
+							walkFlat = func(list []model.Folder) {
+								for _, f := range list {
+									if forbidden[f.ID] {
+										continue
+									}
+									full := a.folderFullPath(f.ID)
+									if strings.Contains(strings.ToLower(f.Name), q) || strings.Contains(strings.ToLower(full), q) {
+										icCol := a.pal.inkSecondary
+										if col, ok := a.effectiveFolderColor(f.ID); ok {
+											icCol = col
+										}
+										parentHint := ""
+										if f.ParentID != "" {
+											parentHint = a.folderFullPath(f.ParentID)
+										}
+										renderDestRow("mf-it-"+f.ID, f.ID, folderIconSVG(f.Icon), icCol, f.Name, parentHint, 0, cur.ParentID == f.ID)
+									}
+									if ch := a.folderChildren[f.ID]; len(ch) > 0 {
+										walkFlat(ch)
+									}
+								}
+							}
+							walkFlat(a.folderChildren[""])
+						} else {
+							// Full indented tree in sibling order.
+							var walkTree func(list []model.Folder, depth int)
+							walkTree = func(list []model.Folder, depth int) {
+								for _, f := range list {
+									if forbidden[f.ID] {
+										continue
+									}
+									icCol := a.pal.inkSecondary
+									if col, ok := a.effectiveFolderColor(f.ID); ok {
+										icCol = col
+									}
+									renderDestRow("mf-it-"+f.ID, f.ID, folderIconSVG(f.Icon), icCol, f.Name, "", depth, cur.ParentID == f.ID)
+									if ch := a.folderChildren[f.ID]; len(ch) > 0 {
+										walkTree(ch, depth+1)
+									}
+								}
+							}
+							walkTree(a.folderChildren[""], 0)
+						}
+					})
+				})
+			})
+		})
+	})
+}
+
+// editFolderModal edits a folder's name, parent folder, color, and custom icon.
 func (a *App) editFolderModal() {
-	a.styledDialog("edit-folder-modal", &a.editFolderOpen, 440, 0, func(_ gui.Element) {
+	a.styledDialog("edit-folder-modal", &a.editFolderOpen, 460, 0, func(_ gui.Element) {
 		if a.editFolderID == "" {
 			return
 		}
@@ -853,6 +1095,14 @@ func (a *App) editFolderModal() {
 					a.sectionLabel(a.t("folder.color"))
 					a.tagColorDots("ef-col", a.editFolderColor, func(hex string) {
 						a.editFolderColor = hex
+						a.bumpModal()
+					})
+				})
+
+				gui.Column().Style(style.Gap(8)).Children(func() {
+					a.sectionLabel(a.t("folder.icon"))
+					a.folderIconPickerGrid("ef-icon", a.editFolderIcon, a.editFolderColor, func(iconID string) {
+						a.editFolderIcon = iconID
 						a.bumpModal()
 					})
 				})
@@ -973,7 +1223,7 @@ func (a *App) batchDeleteFoldersModal() {
 									if col, ok := a.effectiveFolderColor(fid); ok {
 										icCol = col
 									}
-									gui.Icon(iconFolder).Style(style.Width(14), style.Height(14), style.TextColor(icCol))
+									gui.Icon(folderIconSVG(f.Icon)).Style(style.Width(14), style.Height(14), style.TextColor(icCol))
 									gui.Text(f.Name).Style(style.FontSize(13), style.TextColor(a.pal.ink), style.Grow(1), style.SingleLine(true))
 									if cnt := a.folderDisplayCount(fid); cnt > 0 {
 										gui.Textf("%d", cnt).Style(style.FontSize(11), style.TextColor(a.pal.inkMuted), style.SingleLine(true))

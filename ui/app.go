@@ -211,8 +211,11 @@ type App struct {
 	marqueeAdditive     bool
 	marqueeBase         map[string]bool
 	cardSize            float64
+	cardGap             float64
+	cardRadius          float64
 	inspectorOpen       bool
 	filterBarOpen       bool
+	advancedFilterOpen  bool
 	revealGen           int
 	storageMode         int
 	importing           bool
@@ -246,6 +249,12 @@ type App struct {
 	editFolderName       string
 	editFolderParentID   string
 	editFolderColor      string
+	editFolderIcon       string
+	folderIconOpen       bool
+	folderIconID         string
+	moveFolderOpen       bool
+	moveFolderID         string
+	moveFolderQuery      string
 	delFolderOpen        bool
 	delFolderID          string
 	delFolderIncludeSubs bool
@@ -707,6 +716,8 @@ func NewApp() *App {
 		selectedIDs:           map[string]bool{},
 		cardBounds:            map[string]gui.Rect{},
 		cardSize:              184,
+		cardGap:               14,
+		cardRadius:            float64(radiusPanel),
 		inspectorOpen:         true,
 		filterBarOpen:         false,
 		boardDrawerOpen:       true,
@@ -825,6 +836,12 @@ func (a *App) applyConfig(cfg config.Config) {
 	a.onboardingDone = cfg.OnboardingDone
 	if cfg.CardSize >= 120 && cfg.CardSize <= 320 {
 		a.cardSize = cfg.CardSize
+	}
+	if cfg.CardGap != nil && *cfg.CardGap >= 0 && *cfg.CardGap <= 28 {
+		a.cardGap = *cfg.CardGap
+	}
+	if cfg.CardRadius != nil && *cfg.CardRadius >= 0 && *cfg.CardRadius <= 24 {
+		a.cardRadius = *cfg.CardRadius
 	}
 	if cfg.DefaultSort >= sortNewest && cfg.DefaultSort <= sortRating {
 		a.sortBy = cfg.DefaultSort
@@ -958,6 +975,10 @@ func (a *App) syncConfigFromState() {
 	a.cfg.GlassOpacity = &goOp
 	a.cfg.OnboardingDone = a.onboardingDone
 	a.cfg.CardSize = a.cardSize
+	cg := a.cardGap
+	a.cfg.CardGap = &cg
+	cr := a.cardRadius
+	a.cfg.CardRadius = &cr
 	a.cfg.DefaultSort = a.sortBy
 	a.cfg.LayoutMode = a.layoutMode
 	a.cfg.SidebarBrowseMode = a.sidebarBrowseMode

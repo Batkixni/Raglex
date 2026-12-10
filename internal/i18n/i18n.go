@@ -701,6 +701,9 @@ var pairs = []pair{
 
 	// Global View Display Options, Thumbnail Backgrounds & Grayscale.
 	{"view.layoutMode", "排版方式", "Layout Mode", "レイアウト"},
+	{"view.cardGap", "卡片間距", "Card Spacing", "カード間隔"},
+	{"view.cardRadius", "卡片圓角", "Corner Radius", "角丸"},
+	{"view.advancedFilter", "進階篩選", "Advanced", "詳細フィルター"},
 	{"view.thumbBg", "縮圖背景", "Thumbnail Background", "サムネイル背景"},
 	{"view.thumbBgNone", "無", "None", "なし"},
 	{"view.thumbBgBlack", "黑", "Black", "黒"},
@@ -1088,6 +1091,11 @@ var pairs = []pair{
 	{"folder.noParent", "頂層（無上層）", "Top-level (No Parent)", "最上位（親なし）"},
 	{"folder.moveTo", "移動至資料夾", "Move to Folder", "フォルダへ移動"},
 	{"folder.color", "資料夾顏色", "Folder Color", "フォルダの色"},
+	{"folder.icon", "資料夾圖示", "Folder Icon", "フォルダアイコン"},
+	{"folder.changeIcon", "變更圖示…", "Change Icon…", "アイコンを変更…"},
+	{"folder.iconDefault", "預設資料夾", "Default Folder", "デフォルトフォルダ"},
+	{"folder.moveToSearch", "搜尋目標資料夾…", "Search destination folder…", "移動先フォルダを検索…"},
+	{"folder.moveToSub", "選擇要將「%s」移入的目標位置", "Choose where to move \"%s\"", "「%s」の移動先を選択"},
 	{"folder.addTo", "歸類至資料夾", "Add to Folder", "フォルダに分類"},
 	{"folder.applied", "已將 %d 個素材歸類至資料夾「%s」", "Added %d asset(s) to folder \"%s\"", "%d 件のアセットをフォルダ「%s」に分類しました"},
 	{"inspector.folders", "所屬資料夾", "Folders", "所属フォルダ"},

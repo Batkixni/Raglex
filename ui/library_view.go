@@ -32,6 +32,7 @@ type masonryLayoutCache struct {
 	cols       int
 	colW       float32
 	capH       float32
+	gap        float32
 	buckets    [][]masonryEntry
 	colHeights []float32
 	itemY      []float32
@@ -63,8 +64,38 @@ type bentoLayoutCache struct {
 	count  int
 	cols   int
 	unitH  float32
+	gap    float32
 	blocks []bentoBlock
 	totalH float32
+}
+
+func (a *App) effectiveCardGap() float32 {
+	if a.cardGap < 0 {
+		return 0
+	}
+	if a.cardGap > 28 {
+		return 28
+	}
+	return float32(a.cardGap)
+}
+
+func (a *App) effectiveCardRadius() float32 {
+	if a.cardRadius < 0 {
+		return 0
+	}
+	if a.cardRadius > 24 {
+		return 24
+	}
+	return float32(a.cardRadius)
+}
+
+func (a *App) galleryEdgePad() (top, right, bottom, left float32) {
+	g := a.effectiveCardGap()
+	if g >= 10 {
+		return 8, 12, 72, 8
+	}
+	t := g / 10
+	return 8 * t, 12 * t, 48 + 24*t, 8 * t
 }
 
 type cardRevealKey struct {
@@ -82,7 +113,17 @@ func (a *App) libraryMain() {
 	fileDragOver := gui.NewSignal(false)
 	dropZone := gui.Column().Key("library-dropzone").
 		Style(
-			style.Width(style.Fill), style.Height(style.Fill), style.Padding(6, 12, 10, 8), style.Gap(10),
+			style.Width(style.Fill), style.Height(style.Fill),
+			style.Padding(func() style.Edges {
+				a.libRev.Get()
+				g := a.effectiveCardGap()
+				if g >= 10 {
+					return style.Edges{Top: 6, Right: 12, Bottom: 10, Left: 8}
+				}
+				t := g / 10
+				return style.Edges{Top: 6 * t, Right: 12 * t, Bottom: 10 * t, Left: 8 * t}
+			}),
+			style.Gap(10),
 			style.Background(func() style.Color {
 				if fileDragOver.Get() {
 					return a.pal.surface
@@ -234,10 +275,11 @@ func (a *App) filterBar() {
 		a.t("library.mode.copy"),
 	}
 
-	fbAttrs := []style.Attr{style.Padding(4, 2), style.Gap(10), style.Radius(radiusPanel), style.Align(style.Center), style.Wrap(true)}
+	fbAttrs := []style.Attr{style.Width(style.Fill), style.Padding(4, 6), style.Gap(8), style.Radius(radiusPanel), style.Align(style.Center)}
 	if a.shouldAnimateKey("lib-filter-bar", true) {
 		fbAttrs = append(fbAttrs, style.Enter(style.Y(-8), style.Opacity(0)), gui.Animate(&gui.Transition{Animation: springSmooth, Opacity: true, Pose: true}))
 	}
+	advOpenSig := a.wireBool(&a.advancedFilterOpen)
 	gui.Row().Key("arc-filter-bar").
 		Style(fbAttrs...).
 		Children(func() {
@@ -267,7 +309,7 @@ func (a *App) filterBar() {
 			})
 
 			gui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
-				gui.Text(a.t("visual.colorFilter")).Style(style.FontSize(11), style.TextColor(a.pal.inkMuted))
+				gui.Text(a.t("visual.colorFilter")).Style(style.FontSize(11), style.TextColor(a.pal.inkMuted), style.SingleLine(true))
 				for _, hex := range colorFilterSwatches {
 					hx := hex
 					col, ok := parseHexColor(hx)
@@ -302,13 +344,58 @@ func (a *App) filterBar() {
 
 			gui.Spacer()
 
-			gui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				gui.Text(a.t("library.mode")).Style(style.FontSize(11), style.TextColor(a.pal.inkMuted))
-				a.arcPillTabs("storage-mode", a.storageMode, modes, func(idx int) {
-					a.setStorageMode(idx)
-					a.bumpLib()
+			advBtn := gui.ButtonBase().Key("fbar-adv").
+				Style(
+					style.Padding(5, 10), style.Gap(5), style.Radius(radiusPill), style.Align(style.Center),
+					style.Background(func() style.Color {
+						if advOpenSig.Get() {
+							return a.pal.surfaceActive
+						}
+						return a.pal.surface
+					}),
+					style.TextColor(func() style.Color {
+						if advOpenSig.Get() {
+							return a.pal.ink
+						}
+						return a.pal.inkSecondary
+					}),
+					style.BorderWidth(1), style.BorderColor(a.chromeHairline()),
+					style.Hover(style.Background(a.pal.surfaceMuted), style.TextColor(a.pal.ink)),
+					gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+				).
+				OnClick(func() {
+					a.advancedFilterOpen = !a.advancedFilterOpen
+					advOpenSig.Set(a.advancedFilterOpen)
 				})
+			advBtn.Children(func() {
+				gui.Icon(iconSliders).Style(style.Width(12), style.Height(12))
+				gui.Text(a.t("view.advancedFilter")).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.SingleLine(true))
 			})
+
+			gui.PopoverBase(advBtn, advOpenSig, func(p gui.Element) {
+				p.Style(
+					style.Width(288), style.Padding(14), style.Radius(radiusPanel),
+					style.Background(a.popoverSurface()),
+					style.BorderWidth(1), style.BorderColor(a.chromeHairline()),
+					style.Shadow(style.BoxShadow{X: 0, Y: 14, Blur: 34, Color: a.pal.shadowFloating}),
+					style.Enter(style.Y(-6), style.Opacity(0)),
+					style.Exit(style.Y(-6), style.Opacity(0)),
+					gui.Animate(&gui.Transition{Animation: springSnappy, Opacity: true, Pose: true}),
+				).Children(func() {
+					gui.Dynamic(func() {
+						a.libRev.Get()
+						a.modalRev.Get()
+						gui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+							a.sectionLabel(a.t("library.mode"))
+							a.arcPillTabs("storage-mode", a.storageMode, modes, func(idx int) {
+								a.setStorageMode(idx)
+								a.bumpLib()
+								a.bumpModal()
+							})
+						})
+					})
+				})
+			}, gui.Placement{Side: gui.SideBottom, Align: style.End, Offset: 6})
 		})
 }
 
@@ -491,14 +578,20 @@ func (a *App) libraryAssetStage() {
 			empty   bool
 			mode    string
 			cardSz  int
+			gridGap int
 			caption bool
 		}
 		gui.DynamicOn(func() stageKey {
 			a.libRev.Get()
+			gridGap := 0
+			if a.layoutMode == layoutGrid {
+				gridGap = int(a.effectiveCardGap())
+			}
 			return stageKey{
 				empty:   len(a.assets) == 0,
 				mode:    a.layoutMode,
 				cardSz:  int(a.cardSize),
+				gridGap: gridGap,
 				caption: a.showCardCaption,
 			}
 		}, func(k stageKey) {
@@ -674,6 +767,7 @@ func (a *App) assetGrid(stageEl gui.Element) {
 		cellH = cellW
 	}
 
+	gap := a.effectiveCardGap()
 	gv := gui.GridView(func() []model.Asset {
 		a.libRev.Get()
 		return a.assets
@@ -689,7 +783,7 @@ func (a *App) assetGrid(stageEl gui.Element) {
 		ItemLabel(func(it model.Asset) string {
 			return a.assetName(it)
 		}).
-		Style(style.Gap(16), style.Grow(1), style.Width(style.Fill))
+		Style(style.Gap(gap), style.Grow(1), style.Width(style.Fill))
 	gv.Key("asset-grid").TrackScroll(a.gridScroll)
 
 	gui.Watch(gv.Size().Get, func(sz, _ gui.Size) {
@@ -1102,7 +1196,7 @@ func (a *App) assetMasonry(stageEl gui.Element) {
 				scrollY = a.reflowLastScrollY
 			}
 
-			const gap float32 = 14
+			gap := a.effectiveCardGap()
 			cellW := float32(a.cardSize)
 			cols := int((availW + gap) / (cellW + gap))
 			if cols < 2 {
@@ -1128,7 +1222,8 @@ func (a *App) assetMasonry(stageEl gui.Element) {
 				a.masonryCache.count != len(a.assets) ||
 				a.masonryCache.cols != cols ||
 				a.masonryCache.colW != colW ||
-				a.masonryCache.capH != capH {
+				a.masonryCache.capH != capH ||
+				a.masonryCache.gap != gap {
 				isReflow := a.masonryCache.gen == a.layoutGen &&
 					a.masonryCache.count == len(a.assets) &&
 					a.masonryCache.cols > 0
@@ -1185,6 +1280,7 @@ func (a *App) assetMasonry(stageEl gui.Element) {
 					cols:       cols,
 					colW:       colW,
 					capH:       capH,
+					gap:        gap,
 					buckets:    buckets,
 					colHeights: colHeights,
 					itemY:      itemY,
@@ -1205,7 +1301,8 @@ func (a *App) assetMasonry(stageEl gui.Element) {
 			buckets := a.masonryCache.buckets
 			colHeights := a.masonryCache.colHeights
 
-			gui.Row().Style(style.Width(style.Fill), style.Padding(8, 12, 72, 8), style.Gap(gap), style.Align(style.Start)).Children(func() {
+			pt, pr, pb, pl := a.galleryEdgePad()
+			gui.Row().Style(style.Width(style.Fill), style.Padding(pt, pr, pb, pl), style.Gap(gap), style.Align(style.Start)).Children(func() {
 				for col := 0; col < cols; col++ {
 					entries := buckets[col]
 					totalH := colHeights[col]
@@ -1289,7 +1386,7 @@ func (a *App) assetBento(stageEl gui.Element) {
 				scrollY = a.reflowLastScrollY
 			}
 
-			const gap float32 = 14
+			gap := a.effectiveCardGap()
 			cellW := float32(a.cardSize)
 			cols := int((availW + gap) / (cellW + gap))
 			if cols < 2 {
@@ -1313,7 +1410,8 @@ func (a *App) assetBento(stageEl gui.Element) {
 			if a.bentoCache.gen != a.layoutGen ||
 				a.bentoCache.count != len(a.assets) ||
 				a.bentoCache.cols != cols ||
-				a.bentoCache.unitH != unitH {
+				a.bentoCache.unitH != unitH ||
+				a.bentoCache.gap != gap {
 				isReflow := a.bentoCache.gen == a.layoutGen &&
 					a.bentoCache.count == len(a.assets) &&
 					a.bentoCache.cols > 0
@@ -1388,6 +1486,7 @@ func (a *App) assetBento(stageEl gui.Element) {
 					count:  n,
 					cols:   cols,
 					unitH:  unitH,
+					gap:    gap,
 					blocks: blocks,
 					totalH: totalH,
 				}
@@ -1406,7 +1505,8 @@ func (a *App) assetBento(stageEl gui.Element) {
 			totalH := a.bentoCache.totalH
 			sideCols := cols - 2
 
-			gui.Column().Style(style.Width(style.Fill), style.Padding(8, 12, 72, 8), style.Gap(gap)).Children(func() {
+			pt, pr, pb, pl := a.galleryEdgePad()
+			gui.Column().Style(style.Width(style.Fill), style.Padding(pt, pr, pb, pl), style.Gap(gap)).Children(func() {
 				if len(blocks) == 0 {
 					return
 				}
@@ -1531,21 +1631,33 @@ func (a *App) assetCard(index int, asset model.Asset, selected bool) {
 	dragging := gui.NewSignal(false)
 	dragIDs := a.dragIDsFor(asset.ID)
 
+	cardR := a.effectiveCardRadius()
+	tightGap := a.effectiveCardGap() < 4
 	baseBg := a.pal.surface
 	baseShadow := a.pal.shadowResting
+	raisedShadow := a.pal.shadowRaised
+	shadowBlur := float32(14)
+	shadowY := float32(4)
 	hoverLiftY := float32(-3)
+	if tightGap {
+		baseShadow = style.Transparent
+		raisedShadow = style.Transparent
+		shadowBlur = 0
+		shadowY = 0
+		hoverLiftY = 0
+	}
 	if selected {
 		baseBg = a.pal.surfaceMuted
-		baseShadow = a.pal.shadowRaised
+		baseShadow = raisedShadow
 		hoverLiftY = 0
 	}
 
 	var card gui.Element
 	card = gui.ButtonBase().Key("card-"+asset.ID).
 		Style(
-			style.Direction(style.Vertical), style.Width(style.Fill), style.Height(style.Fill), style.Radius(radiusPanel), style.Overflow(style.Clip),
+			style.Direction(style.Vertical), style.Width(style.Fill), style.Height(style.Fill), style.Radius(cardR), style.Overflow(style.Clip),
 			style.Background(baseBg),
-			style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: baseShadow}),
+			style.Shadow(style.BoxShadow{X: 0, Y: shadowY, Blur: shadowBlur, Color: baseShadow}),
 			style.Opacity(func() float32 {
 				if dragging.Get() {
 					return 0.24
@@ -1576,7 +1688,7 @@ func (a *App) assetCard(index int, asset model.Asset, selected bool) {
 			style.Hover(
 				style.Background(a.pal.surfaceMuted),
 				style.Y(hoverLiftY),
-				style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: a.pal.shadowRaised}),
+				style.Shadow(style.BoxShadow{X: 0, Y: shadowY, Blur: shadowBlur, Color: raisedShadow}),
 			),
 			style.Pressed(
 				style.Background(a.pal.surfaceActive),
@@ -1939,7 +2051,7 @@ func (a *App) assetCard(index int, asset model.Asset, selected bool) {
 			gui.Show(func() bool { return dragging.Get() && len(dragIDs) > 1 }, func() {
 				const invScale float32 = 2.2
 				gui.Box().
-					Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Radius(radiusPanel), style.BorderWidth(2.5*invScale), style.BorderColor(style.Hex("#FF5C33")))
+					Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Radius(cardR), style.BorderWidth(2.5*invScale), style.BorderColor(style.Hex("#FF5C33")))
 				gui.Row().
 					Style(style.Position(style.Absolute), style.Top(8), style.Right(8), style.Padding(4*invScale, 9*invScale), style.Radius(radiusPill), style.Background(style.Hex("#FF5C33")), style.Align(style.Center), style.Justify(style.Center)).
 					Children(func() {

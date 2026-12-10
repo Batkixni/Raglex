@@ -167,6 +167,19 @@ func (l *Library) SetFolderColor(id, color string) error {
 	})
 }
 
+// SetFolderIcon sets or clears the custom vector icon identifier on a folder.
+func (l *Library) SetFolderIcon(id, icon string) error {
+	icon = strings.TrimSpace(icon)
+	return l.DB.Update(func(tx *bbolt.Tx) error {
+		cur, err := db.GetFolder(tx, id)
+		if err != nil {
+			return err
+		}
+		cur.Icon = icon
+		return db.PutFolder(tx, cur)
+	})
+}
+
 // ReorderFolders persists the explicit sibling order for folders under parentID.
 func (l *Library) ReorderFolders(parentID string, orderedIDs []string) error {
 	return l.DB.Update(func(tx *bbolt.Tx) error {

@@ -202,12 +202,18 @@ func TestRealUserClicksEveryControl(t *testing.T) {
 	if len(a.assets) != 2 {
 		t.Fatalf("expected 2 assets after clearing filters, got %d", len(a.assets))
 	}
+	if err := tt.Click("進階篩選"); err != nil {
+		t.Fatalf("clicking Advanced filter popover failed: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
 	if err := tt.Click("移動"); err != nil {
 		t.Fatalf("clicking Move storage mode pill failed: %v", err)
 	}
 	if storageModes[a.storageMode] != model.StorageMove {
 		t.Fatalf("expected storageMode=move, got %s", storageModes[a.storageMode])
 	}
+	tt.Key(0, gui.KeyEscape)
+	tt.Advance(200 * time.Millisecond)
 
 	// 8. Sort PopoverMenuButton MUST open in-window popover menu and change sort!
 	if err := tt.Click("排序"); err != nil {

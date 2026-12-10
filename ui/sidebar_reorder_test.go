@@ -324,3 +324,171 @@ func TestSidebarTreeHierarchyAlignment(t *testing.T) {
 		t.Fatalf("clicking right-aligned chevron did not expand High School Memories! expanded=%v", a.expandedFolders[hs.ID])
 	}
 }
+
+func TestWorkspaceSlidersFolderIconsAndMoveModal(t *testing.T) {
+	root := t.TempDir()
+	lib, err := library.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lib.Close()
+
+	f1, err := lib.CreateFolder("Photos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f2, err := lib.CreateFolder("Archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := NewApp()
+	a.lib = lib
+	a.projects = project.New(lib.DB)
+	a.lang = i18n.ZhHant
+	a.cfg.LibraryPath = root
+	a.screen = screenLibrary
+	a.sidebarOpen = true
+	a.sidebarBrowseMode = "folders"
+	a.reload()
+
+	tt := gui.NewTester(a.View, 1360, 860)
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+
+	// 1. Zoom slider must stay alive across libRev bumps so dragging smoothly changes cardSize!
+	// Locate the slider by finding the top toolbar right of multi-select (around x=1160..1240, y=24).
+	startSz := a.cardSize
+	if rLayout, ok := tt.Find("排版"); ok {
+		_ = rLayout
+	}
+	// Wheel over the zoom slider row (right next to window buttons on a 1360px window).
+	// Window controls take ~120px on right, sidebar/insp icons ~70px => zoom slider sits around x=1130..1210, y=24.
+	zoomInfo, ok := tt.AccessByRole(gui.RoleSlider, "")
+	if !ok {
+		// Fallback: locate via AccessAll.
+		for _, ai := range tt.AccessAll() {
+			if ai.Role == gui.RoleSlider {
+				zoomInfo = ai
+				ok = true
+				break
+			}
+		}
+	}
+	if !ok {
+		t.Fatalf("zoom slider not found in accessibility tree")
+	}
+	zr := zoomInfo.Bounds
+	tt.Press(gui.Point{X: zr.X + zr.W*0.3, Y: zr.Y + zr.H/2}, 0)
+	tt.MoveTo(gui.Point{X: zr.X + zr.W*0.55, Y: zr.Y + zr.H/2})
+	midSz := a.cardSize
+	tt.MoveTo(gui.Point{X: zr.X + zr.W*0.92, Y: zr.Y + zr.H/2})
+	endSz := a.cardSize
+	tt.Release(gui.Point{X: zr.X + zr.W*0.92, Y: zr.Y + zr.H/2})
+	if !(endSz > midSz+20 && endSz > startSz+40) {
+		t.Fatalf("zoom slider did not drag smoothly across multiple moves: start=%.0f mid=%.0f end=%.0f", startSz, midSz, endSz)
+	}
+	// Mouse wheel down over zoom slider adjusts cardSize down cleanly.
+	tt.Wheel(gui.Point{X: zr.X + zr.W/2, Y: zr.Y + zr.H/2}, 0, 1, false, 0)
+	if !(a.cardSize < endSz) {
+		t.Fatalf("wheel down over zoom slider did not decrease cardSize: before=%.0f after=%.0f", endSz, a.cardSize)
+	}
+
+	// 2. Layout Popover Gap (0..28px) & Corner Radius (0..24px) sliders drag down to 0px without closing popover!
+	if err := tt.Click("排版"); err != nil {
+		t.Fatalf("failed clicking Layout popover button: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	if !tt.HasText("卡片間距") || !tt.HasText("卡片圓角") {
+		t.Fatalf("Layout popover missing spacing/radius sliders! texts=%v", tt.Texts())
+	}
+	var sliders []gui.AccessInfo
+	for _, ai := range tt.AccessAll() {
+		if ai.Role == gui.RoleSlider && ai.Bounds.Y > 60 {
+			sliders = append(sliders, ai)
+		}
+	}
+	if len(sliders) < 2 {
+		t.Fatalf("expected 2 sliders in Layout popover, found %d", len(sliders))
+	}
+	// Drag Gap slider all the way to left (0px).
+	gs := sliders[0].Bounds
+	tt.Press(gui.Point{X: gs.X + gs.W*0.5, Y: gs.Y + gs.H/2}, 0)
+	tt.MoveTo(gui.Point{X: gs.X + 1, Y: gs.Y + gs.H/2})
+	tt.Release(gui.Point{X: gs.X + 1, Y: gs.Y + gs.H/2})
+	if a.cardGap != 0 {
+		t.Fatalf("expected cardGap=0 after dragging to left edge, got %.1f", a.cardGap)
+	}
+	// Drag Corner Radius slider all the way to left (0px).
+	rs := sliders[1].Bounds
+	tt.Press(gui.Point{X: rs.X + rs.W*0.5, Y: rs.Y + rs.H/2}, 0)
+	tt.MoveTo(gui.Point{X: rs.X + 1, Y: rs.Y + rs.H/2})
+	tt.Release(gui.Point{X: rs.X + 1, Y: rs.Y + rs.H/2})
+	if a.cardRadius != 0 {
+		t.Fatalf("expected cardRadius=0 after dragging to left edge, got %.1f", a.cardRadius)
+	}
+	if a.cfg.CardGap == nil || *a.cfg.CardGap != 0 || a.cfg.CardRadius == nil || *a.cfg.CardRadius != 0 {
+		t.Fatalf("cardGap/cardRadius not persisted to config: gap=%v radius=%v", a.cfg.CardGap, a.cfg.CardRadius)
+	}
+	tt.Key(0, gui.KeyEscape)
+	tt.Advance(200 * time.Millisecond)
+
+	// 3. Single-row filter bar keeps Storage Mode hidden inside Advanced Filter popover.
+	if err := tt.Click("篩選"); err != nil {
+		t.Fatalf("clicking Filter failed: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	if tt.HasText("存放方式") {
+		t.Fatalf("Storage Mode should be hidden inside Advanced Filter popover by default")
+	}
+	if !tt.HasText("進階篩選") {
+		t.Fatalf("Filter bar missing Advanced Filter button")
+	}
+	if err := tt.Click("進階篩選"); err != nil {
+		t.Fatalf("clicking Advanced Filter failed: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	if !tt.HasText("存放方式") {
+		t.Fatalf("Advanced Filter popover did not reveal Storage Mode")
+	}
+	tt.Key(0, gui.KeyEscape)
+	tt.Advance(200 * time.Millisecond)
+
+	// 4. Custom folder icon picker persists icon in bbolt.
+	a.openFolderIconModal(f1)
+	tt.Advance(250 * time.Millisecond)
+	if err := tt.Click("Camera"); err != nil {
+		t.Fatalf("failed clicking Camera icon in folder icon modal: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	if a.folderByID[f1.ID].Icon != "camera" {
+		t.Fatalf("expected folder icon 'camera', got %q", a.folderByID[f1.ID].Icon)
+	}
+	folders, err := lib.Folders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundIcon := ""
+	for _, f := range folders {
+		if f.ID == f1.ID {
+			foundIcon = f.Icon
+		}
+	}
+	if foundIcon != "camera" {
+		t.Fatalf("folder icon not persisted to bbolt: got %q", foundIcon)
+	}
+
+	// 5. Searchable Move Folder modal moves Photos under Archive.
+	a.openMoveFolderModal(a.folderByID[f1.ID])
+	tt.Advance(250 * time.Millisecond)
+	if !tt.HasText("頂層（無上層）") {
+		t.Fatalf("moveFolderModal missing root option, texts=%v", tt.Texts())
+	}
+	if err := tt.Click("Archive"); err != nil {
+		t.Fatalf("clicking Archive in moveFolderModal failed: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	if a.folderByID[f1.ID].ParentID != f2.ID {
+		t.Fatalf("expected Photos parent=%s (Archive), got %q", f2.ID, a.folderByID[f1.ID].ParentID)
+	}
+}

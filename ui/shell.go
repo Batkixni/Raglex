@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -441,6 +442,7 @@ func (a *App) currentViewTitle() string {
 type navRowSpec struct {
 	id             string
 	icon           *gui.SVG
+	iconFn         func() *gui.SVG
 	depth          int
 	glideSelf      bool
 	label          func() string
@@ -643,7 +645,30 @@ func (a *App) arcNavRowReactive(spec navRowSpec) {
 			gui.Show(isActive, func() {
 				glidingPillBg("sidebar-nav", radiusControl, a.pal.pillActive, a.pal.shadowResting)
 			})
-			if spec.icon != nil {
+			if spec.iconFn != nil {
+				gui.DynamicOn(spec.iconFn, func(ic *gui.SVG) {
+					if ic == nil {
+						return
+					}
+					if spec.tint != nil {
+						gui.Icon(ic).Style(
+							s.Width(15), s.Height(15),
+							s.TextColor(func() s.Color {
+								a.navRev.Get()
+								if col, ok := spec.tint(); ok {
+									return col
+								}
+								if dropHover.Get() || hovering.Get() || isActive() {
+									return a.pal.ink
+								}
+								return a.pal.inkSecondary
+							}),
+						)
+					} else {
+						gui.Icon(ic).Style(s.Width(15), s.Height(15))
+					}
+				})
+			} else if spec.icon != nil {
 				if spec.tint != nil {
 					gui.Icon(spec.icon).Style(
 						s.Width(15), s.Height(15),
@@ -1198,8 +1223,14 @@ func (a *App) sidebar(sidebarWSig *gui.Signal[float32]) {
 											).
 											Children(func() {
 												a.arcNavRowReactive(navRowSpec{
-													id:    "folder:" + fid,
-													icon:  iconFolder,
+													id: "folder:" + fid,
+													iconFn: func() *gui.SVG {
+														a.navRev.Get()
+														if f, ok := a.folderByID[fid]; ok {
+															return folderIconSVG(f.Icon)
+														}
+														return iconFolder
+													},
 													depth: depth,
 													label: func() string {
 														a.navRev.Get()
@@ -1585,6 +1616,8 @@ func (a *App) workspaceBar() {
 
 	displayOpenSig := a.wireBool(&a.displayPopoverOpen)
 	cardSizeSig := a.wireFloat64(&a.cardSize)
+	cardGapSig := a.wireFloat64(&a.cardGap)
+	cardRadiusSig := a.wireFloat64(&a.cardRadius)
 
 	barSize := bar.Size()
 	sizeTierMemo := gui.NewMemo(func() int {
@@ -1598,70 +1631,71 @@ func (a *App) workspaceBar() {
 		return 0
 	})
 	bar.Children(func() {
-		gui.Dynamic(func() {
-			a.libRev.Get()
-			a.navRev.Get()
-			tier := sizeTierMemo.Get()
-			compact := tier >= 1
-			tight := tier >= 2
+		// Left + center dynamic section (title, item count, share, filter).
+		gui.Row().Style(s.Grow(1), s.Height(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			gui.Dynamic(func() {
+				a.libRev.Get()
+				a.navRev.Get()
+				tier := sizeTierMemo.Get()
+				compact := tier >= 1
+				tight := tier >= 2
 
-			titleMaxW := float32(200)
-			if tight {
-				titleMaxW = 110
-			} else if compact {
-				titleMaxW = 150
-			}
-
-			if !a.sidebarOpen && a.macTrafficLightSpacer() {
-				gui.Box().Style(s.Width(1), s.Height(18), s.Background(a.pal.surfaceMuted))
-			}
-			gui.Row().Style(s.Gap(8), s.Height(s.Fill), s.Align(s.Center)).DragWindow().Children(func() {
-				gui.Text(a.currentViewTitle()).Style(s.FontWeight(s.Bold), s.FontSize(14), s.SingleLine(true), s.MaxWidth(titleMaxW))
-				if !tight && a.showSidebarCounts {
-					a.pillBadge(fmt.Sprintf(a.t("common.itemsCount"), len(a.assets)), a.pal.inkSecondary, a.pal.surfaceMuted)
+				titleMaxW := float32(200)
+				if tight {
+					titleMaxW = 110
+				} else if compact {
+					titleMaxW = 150
 				}
-			})
 
-			gui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
+				if !a.sidebarOpen && a.macTrafficLightSpacer() {
+					gui.Box().Style(s.Width(1), s.Height(18), s.Background(a.pal.surfaceMuted))
+				}
+				gui.Row().Style(s.Gap(8), s.Height(s.Fill), s.Align(s.Center)).DragWindow().Children(func() {
+					gui.Text(a.currentViewTitle()).Style(s.FontWeight(s.Bold), s.FontSize(14), s.SingleLine(true), s.MaxWidth(titleMaxW))
+					if !tight && a.showSidebarCounts {
+						a.pillBadge(fmt.Sprintf(a.t("common.itemsCount"), len(a.assets)), a.pal.inkSecondary, a.pal.surfaceMuted)
+					}
+				})
 
-			if a.folderID != "" {
+				gui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
+
+				if a.folderID != "" {
+					if compact {
+						a.iconButton("top-share-folder", iconShare, a.t("folder.share"), false).OnClick(func() {
+							a.openShareFolder(a.folderID)
+						})
+					} else {
+						a.toolButton("top-share-folder", iconShare, a.t("share.send"), false).OnClick(func() {
+							a.openShareFolder(a.folderID)
+						})
+					}
+				}
+
+				filterActive := a.filterBarOpen || a.kindFilter != 0 || a.minRating != 0
 				if compact {
-					a.iconButton("top-share-folder", iconShare, a.t("folder.share"), false).OnClick(func() {
-						a.openShareFolder(a.folderID)
+					a.iconButton("top-filter", iconFilter, a.t("library.filter"), filterActive).OnClick(func() {
+						a.filterBarOpen = !a.filterBarOpen
+						a.bumpLib()
 					})
 				} else {
-					a.toolButton("top-share-folder", iconShare, a.t("share.send"), false).OnClick(func() {
-						a.openShareFolder(a.folderID)
+					filterLabel := a.t("library.filter")
+					if a.kindFilter != 0 || a.minRating != 0 {
+						filterLabel = filterLabel + " ·"
+					}
+					a.toolButton("top-filter", iconFilter, filterLabel, filterActive).OnClick(func() {
+						a.filterBarOpen = !a.filterBarOpen
+						a.bumpLib()
 					})
 				}
-			}
+			})
+		})
 
-			filterActive := a.filterBarOpen || a.kindFilter != 0 || a.minRating != 0
-			if compact {
-				a.iconButton("top-filter", iconFilter, a.t("library.filter"), filterActive).OnClick(func() {
-					a.filterBarOpen = !a.filterBarOpen
-					a.bumpLib()
-				})
-			} else {
-				filterLabel := a.t("library.filter")
-				if a.kindFilter != 0 || a.minRating != 0 {
-					filterLabel = filterLabel + " ·"
-				}
-				a.toolButton("top-filter", iconFilter, filterLabel, filterActive).OnClick(func() {
-					a.filterBarOpen = !a.filterBarOpen
-					a.bumpLib()
-				})
-			}
-
-			layoutIcon := iconLayoutBento
-			switch a.layoutMode {
-			case layoutMasonry:
-				layoutIcon = iconLayoutMasonry
-			case layoutGrid:
-				layoutIcon = iconLibrary
-			}
-			layoutAttrs := []s.Attr{
-				s.Align(s.Center),
+		// Retained Layout/Display Popover button (kept outside libRev Dynamic so
+		// live Gap & Corner Radius sliders never lose pointer capture mid-drag).
+		layoutBtn := gui.ButtonBase().Key("top-layout").
+			Style(
+				s.Align(s.Center), s.Justify(s.Center), s.Gap(5),
+				s.Padding(6, 10), s.Radius(radiusControl),
 				s.Background(func() s.Color {
 					if displayOpenSig.Get() {
 						return a.pal.surfaceActive
@@ -1677,43 +1711,49 @@ func (a *App) workspaceBar() {
 				s.Hover(s.Background(a.pal.surfaceMuted), s.TextColor(a.pal.ink)),
 				s.Pressed(s.Background(a.pal.surfaceActive), s.TextColor(a.pal.ink)),
 				gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
-			}
-			if compact {
-				layoutAttrs = append(layoutAttrs, s.Width(32), s.Height(32), s.Justify(s.Center), s.Radius(radiusPill))
-			} else {
-				layoutAttrs = append(layoutAttrs, s.Padding(6, 10), s.Gap(5), s.Radius(radiusControl))
-			}
-			layoutBtn := gui.ButtonBase().Key("top-layout").
-				Style(layoutAttrs...).
-				Label(a.t("library.layout")).
-				Tooltip(a.t("library.layout")).
-				OnClick(func() {
-					a.displayPopoverOpen = !a.displayPopoverOpen
-					displayOpenSig.Set(a.displayPopoverOpen)
-				})
-			layoutBtn.Children(func() {
-				gui.Icon(layoutIcon).Style(s.Width(14), s.Height(14))
-				if !compact {
-					gui.Text(a.t("library.layout")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true))
-				}
+			).
+			Label(a.t("library.layout")).
+			Tooltip(a.t("library.layout")).
+			OnClick(func() {
+				a.displayPopoverOpen = !a.displayPopoverOpen
+				displayOpenSig.Set(a.displayPopoverOpen)
 			})
+		layoutBtn.Children(func() {
+			gui.DynamicOn(func() string {
+				a.libRev.Get()
+				return a.layoutMode
+			}, func(mode string) {
+				layoutIcon := iconLayoutBento
+				switch mode {
+				case layoutMasonry:
+					layoutIcon = iconLayoutMasonry
+				case layoutGrid:
+					layoutIcon = iconLibrary
+				}
+				gui.Icon(layoutIcon).Style(s.Width(14), s.Height(14))
+			})
+			gui.Show(func() bool { return sizeTierMemo.Get() == 0 }, func() {
+				gui.Text(a.t("library.layout")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.SingleLine(true))
+			})
+		})
 
-			// Global View Display Options Popover.
-			gui.PopoverBase(layoutBtn, displayOpenSig, func(p gui.Element) {
-				p.Style(
-					s.Width(284), s.Padding(14), s.Radius(radiusPanel),
-					s.Background(a.popoverSurface()),
-					s.BorderWidth(1), s.BorderColor(a.chromeHairline()),
-					s.Shadow(s.BoxShadow{X: 0, Y: 14, Blur: 34, Color: a.pal.shadowFloating}),
-					s.Enter(s.Y(-6), s.Opacity(0)),
-					s.Exit(s.Y(-6), s.Opacity(0)),
-					gui.Animate(&gui.Transition{Animation: springSnappy, Opacity: true, Pose: true}),
-				).Children(func() {
+		// Global View Display Options Popover.
+		gui.PopoverBase(layoutBtn, displayOpenSig, func(p gui.Element) {
+			p.Style(
+				s.Width(292), s.Padding(14), s.Radius(radiusPanel),
+				s.Background(a.popoverSurface()),
+				s.BorderWidth(1), s.BorderColor(a.chromeHairline()),
+				s.Shadow(s.BoxShadow{X: 0, Y: 14, Blur: 34, Color: a.pal.shadowFloating}),
+				s.Enter(s.Y(-6), s.Opacity(0)),
+				s.Exit(s.Y(-6), s.Opacity(0)),
+				gui.Animate(&gui.Transition{Animation: springSnappy, Opacity: true, Pose: true}),
+			).Children(func() {
+				gui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+					// 1. Layout Mode selector.
 					gui.Dynamic(func() {
 						a.libRev.Get()
 						a.modalRev.Get()
-						gui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-							// 1. Layout Mode selector.
+						gui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 							a.sectionLabel(a.t("view.layoutMode"))
 							gui.Row().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 								modes := []struct {
@@ -1738,8 +1778,49 @@ func (a *App) workspaceBar() {
 										})
 								}
 							})
+						})
+					})
 
-							// 2. Thumbnail Background switcher.
+					// 2. Live Card Spacing (0..28px) & Corner Radius (0..24px) sliders
+					// kept outside Dynamic so dragging stays 60fps smooth with zero capture loss.
+					gui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.chromeHairline()))
+					gui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+						gui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+							gui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+								gui.Text(a.t("view.cardGap")).Style(s.FontSize(12), s.TextColor(a.pal.ink), s.Grow(1), s.SingleLine(true))
+								gui.Text(func() string {
+									return fmt.Sprintf("%dpx", int(math.Round(cardGapSig.Get())))
+								}).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.inkSecondary), s.SingleLine(true))
+							})
+							gui.Slider(cardGapSig, 0, 28).Key("disp-card-gap").Style(s.Width(s.Fill)).OnChange(func() {
+								a.cardGap = math.Round(cardGapSig.Peek())
+								a.syncConfigFromState()
+								a.bumpLib()
+								a.bumpProj()
+							})
+						})
+						gui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+							gui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+								gui.Text(a.t("view.cardRadius")).Style(s.FontSize(12), s.TextColor(a.pal.ink), s.Grow(1), s.SingleLine(true))
+								gui.Text(func() string {
+									return fmt.Sprintf("%dpx", int(math.Round(cardRadiusSig.Get())))
+								}).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.inkSecondary), s.SingleLine(true))
+							})
+							gui.Slider(cardRadiusSig, 0, 24).Key("disp-card-radius").Style(s.Width(s.Fill)).OnChange(func() {
+								a.cardRadius = math.Round(cardRadiusSig.Peek())
+								a.syncConfigFromState()
+								a.bumpLib()
+								a.bumpProj()
+							})
+						})
+					})
+
+					// 3. Thumbnail Background & Display Toggles.
+					gui.Dynamic(func() {
+						a.libRev.Get()
+						a.modalRev.Get()
+						a.uiRev.Get()
+						gui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 							gui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.chromeHairline()))
 							a.sectionLabel(a.t("view.thumbBg"))
 							gui.Row().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
@@ -1793,7 +1874,6 @@ func (a *App) workspaceBar() {
 								}
 							})
 
-							// 3. Global Card Display Toggles.
 							gui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.chromeHairline()))
 							switchRow := func(key, lbl string, val *bool, onChange func()) {
 								gui.Row().Style(s.Width(s.Fill), s.Padding(2, 0), s.Align(s.Center)).Children(func() {
@@ -1841,8 +1921,12 @@ func (a *App) workspaceBar() {
 						})
 					})
 				})
-			}, gui.Placement{Side: gui.SideBottom, Align: s.End, Offset: 6})
+			})
+		}, gui.Placement{Side: gui.SideBottom, Align: s.End, Offset: 6})
 
+		gui.Dynamic(func() {
+			a.libRev.Get()
+			a.navRev.Get()
 			gui.PopoverMenuButton(a.t("library.sort"), func(m *gui.Menu) {
 				a.styleMenu(m)
 				opts := []struct {
@@ -1909,19 +1993,48 @@ func (a *App) workspaceBar() {
 				}
 				a.bumpLib()
 			})
+		})
 
-			if !compact {
-				gui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					gui.Icon(iconZoomIn).Style(s.Width(13), s.Height(13), s.TextColor(a.pal.inkMuted))
-					gui.Slider(cardSizeSig, 128, 300).Key("card-zoom").Style(s.Width(64)).OnChange(func() {
-						a.cardSize = cardSizeSig.Peek()
-						a.syncConfigFromState()
-						a.bumpLib()
-						a.bumpProj()
-					})
+		// Retained Zoom Slider (kept strictly outside libRev Dynamic so dragging
+		// stays 60fps smooth without losing pointer capture, plus wheel zoom support).
+		gui.Show(func() bool { return sizeTierMemo.Get() == 0 }, func() {
+			zoomRow := gui.Row().Key("card-zoom-row").Style(s.Gap(6), s.Align(s.Center)).OnScroll(func(ev gui.ScrollEvent) bool {
+				if ev.DY == 0 {
+					return false
+				}
+				step := float64(14)
+				if ev.DY > 0 {
+					step = -14
+				}
+				next := cardSizeSig.Peek() + step
+				if next < 128 {
+					next = 128
+				} else if next > 300 {
+					next = 300
+				}
+				if next != a.cardSize {
+					a.cardSize = next
+					cardSizeSig.Set(next)
+					a.syncConfigFromState()
+					a.bumpLib()
+					a.bumpProj()
+				}
+				return true
+			})
+			zoomRow.Children(func() {
+				gui.Icon(iconZoomIn).Style(s.Width(13), s.Height(13), s.TextColor(a.pal.inkMuted))
+				gui.Slider(cardSizeSig, 128, 300).Key("card-zoom").Style(s.Width(80)).OnChange(func() {
+					a.cardSize = math.Round(cardSizeSig.Peek())
+					a.syncConfigFromState()
+					a.bumpLib()
+					a.bumpProj()
 				})
-			}
+			})
+		})
 
+		gui.Dynamic(func() {
+			a.uiRev.Get()
+			a.libRev.Get()
 			a.topRightChrome()
 		})
 	})

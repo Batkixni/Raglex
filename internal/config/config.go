@@ -13,8 +13,10 @@ type Config struct {
 	LibraryPath  string  `json:"library_path"`
 	Language     string  `json:"language"`
 	SignalingURL string  `json:"signaling_url,omitempty"`
-	ThemeMode    string  `json:"theme_mode,omitempty"` // "auto", "light", "dark"
-	CardSize     float64 `json:"card_size,omitempty"`
+	ThemeMode    string   `json:"theme_mode,omitempty"` // "auto", "light", "dark"
+	CardSize     float64  `json:"card_size,omitempty"`
+	CardGap      *float64 `json:"card_gap,omitempty"`
+	CardRadius   *float64 `json:"card_radius,omitempty"`
 
 	// Custom theme colors (optional overrides applied on top of light/dark mode).
 	ThemePreset   string   `json:"theme_preset,omitempty"`   // "", "graphite", "warm", "midnight", "glass", "custom"

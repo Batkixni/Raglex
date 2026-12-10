@@ -128,6 +128,7 @@ type Folder struct {
 	Name      string    `msgpack:"name"`
 	ParentID  string    `msgpack:"parent_id,omitempty"`
 	Color     string    `msgpack:"color,omitempty"`
+	Icon      string    `msgpack:"icon,omitempty"`
 	Order     int       `msgpack:"order,omitempty"`
 	CreatedAt time.Time `msgpack:"created_at"`
 }

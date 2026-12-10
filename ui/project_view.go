@@ -296,7 +296,7 @@ func (a *App) projectAssetsWaterfall(list []model.Asset, innerW float32) {
 	if innerW < 320 {
 		innerW = 320
 	}
-	const gap float32 = 12
+	gap := a.effectiveCardGap()
 	targetW := float32(a.cardSize)
 	if targetW < 140 {
 		targetW = 184
@@ -628,15 +628,29 @@ func (a *App) projectAssetWaterfallCard(index int, item model.Asset, imgH float3
 	ext := a.assetExt(item)
 
 	hovered := gui.NewSignal(false)
+	cardR := a.effectiveCardRadius()
+	tightGap := a.effectiveCardGap() < 4
+	shadowBlur := float32(14)
+	shadowY := float32(4)
+	hoverLiftY := float32(-3)
+	restShadow := a.pal.shadowResting
+	raiseShadow := a.pal.shadowRaised
+	if tightGap {
+		shadowBlur = 0
+		shadowY = 0
+		hoverLiftY = 0
+		restShadow = s.Transparent
+		raiseShadow = s.Transparent
+	}
 	card := gui.Column().Key("pref-"+item.ID).
 		Style(
-			s.Width(s.Fill), s.Radius(radiusControl), s.Overflow(s.Clip),
+			s.Width(s.Fill), s.Radius(cardR), s.Overflow(s.Clip),
 			s.Background(a.pal.surface),
-			s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Color: a.pal.shadowResting}),
+			s.Shadow(s.BoxShadow{X: 0, Y: shadowY, Blur: shadowBlur, Color: restShadow}),
 			s.Hover(
 				s.Background(a.pal.surfaceMuted),
-				s.Y(-3),
-				s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Color: a.pal.shadowRaised}),
+				s.Y(hoverLiftY),
+				s.Shadow(s.BoxShadow{X: 0, Y: shadowY, Blur: shadowBlur, Color: raiseShadow}),
 			),
 			gui.Animate(&gui.Transition{Animation: springGentle, Colors: true, Shadow: true, Pose: true}),
 		).

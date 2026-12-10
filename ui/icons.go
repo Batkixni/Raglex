@@ -170,4 +170,90 @@ var (
 	iconUser          = svgIcon(`<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`)
 	iconCloud         = svgIcon(`<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>`)
 	iconMore          = svgIcon(`<circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>`)
+
+	// Additional curated studio vector icons for custom folder icons.
+	iconCamera     = svgIcon(`<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>`)
+	iconFilm       = svgIcon(`<rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="17" x2="22" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/>`)
+	iconHeart      = svgIcon(`<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>`)
+	iconBookmark   = svgIcon(`<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>`)
+	iconBox        = svgIcon(`<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" y1="22" x2="12" y2="12"/>`)
+	iconArchive    = svgIcon(`<rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/>`)
+	iconBook       = svgIcon(`<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>`)
+	iconCode       = svgIcon(`<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>`)
+	iconTerminal   = svgIcon(`<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>`)
+	iconCompass    = svgIcon(`<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>`)
+	iconFlame      = svgIcon(`<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>`)
+	iconZap        = svgIcon(`<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>`)
+	iconTrophy     = svgIcon(`<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>`)
+	iconUsers      = svgIcon(`<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`)
+	iconCoffee     = svgIcon(`<path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" y1="2" x2="6" y2="4"/><line x1="10" y1="2" x2="10" y2="4"/><line x1="14" y1="2" x2="14" y2="4"/>`)
+	iconHeadphones = svgIcon(`<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>`)
+	iconGamepad    = svgIcon(`<line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/><rect x="2" y="6" width="20" height="12" rx="2"/>`)
+	iconBriefcase  = svgIcon(`<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>`)
+	iconHome       = svgIcon(`<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>`)
+	iconSmile      = svgIcon(`<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>`)
 )
+
+type folderIconSpec struct {
+	id   string
+	name string
+	svg  *gui.SVG
+}
+
+var folderIconChoices = []folderIconSpec{
+	{"", "Folder", iconFolder},
+	{"image", "Image", iconImage},
+	{"camera", "Camera", iconCamera},
+	{"film", "Film", iconFilm},
+	{"video", "Video", iconVideo},
+	{"music", "Music", iconMusic},
+	{"headphones", "Audio", iconHeadphones},
+	{"palette", "Palette", iconPalette},
+	{"pen", "Design", iconPen},
+	{"layout", "Layout", iconLayoutBento},
+	{"layers", "Layers", iconLayers},
+	{"grid", "Grid", iconLibrary},
+	{"board", "Board", iconBoard},
+	{"sparkle", "Star", iconSparkle},
+	{"heart", "Heart", iconHeart},
+	{"bookmark", "Bookmark", iconBookmark},
+	{"flame", "Flame", iconFlame},
+	{"zap", "Zap", iconZap},
+	{"trophy", "Trophy", iconTrophy},
+	{"box", "Box", iconBox},
+	{"archive", "Archive", iconArchive},
+	{"book", "Book", iconBook},
+	{"file", "Document", iconFileText},
+	{"code", "Code", iconCode},
+	{"terminal", "Terminal", iconTerminal},
+	{"globe", "Web", iconGlobe},
+	{"compass", "Explore", iconCompass},
+	{"map", "Map", iconMap},
+	{"user", "Person", iconUser},
+	{"users", "People", iconUsers},
+	{"briefcase", "Work", iconBriefcase},
+	{"home", "Home", iconHome},
+	{"coffee", "Coffee", iconCoffee},
+	{"gamepad", "Game", iconGamepad},
+	{"smile", "Mood", iconSmile},
+	{"lock", "Private", iconLock},
+	{"clock", "Recent", iconClock},
+	{"pin", "Pinned", iconPin},
+	{"tag", "Tag", iconTag},
+	{"cloud", "Cloud", iconCloud},
+}
+
+var folderIconMap = func() map[string]*gui.SVG {
+	m := make(map[string]*gui.SVG, len(folderIconChoices))
+	for _, it := range folderIconChoices {
+		m[it.id] = it.svg
+	}
+	return m
+}()
+
+func folderIconSVG(iconID string) *gui.SVG {
+	if svg, ok := folderIconMap[iconID]; ok && svg != nil {
+		return svg
+	}
+	return iconFolder
+}
