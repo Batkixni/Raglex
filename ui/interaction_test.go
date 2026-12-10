@@ -1433,15 +1433,17 @@ func TestSidebarSmoothResizeNoGlitch(t *testing.T) {
 func TestDoubleClickCardOpensFullPreview(t *testing.T) {
 	root := t.TempDir()
 	srcDir := t.TempDir()
-	imgPath := filepath.Join(srcDir, "hero_shot.png")
-	writeSamplePNG(t, imgPath, 240, 180, color.RGBA{90, 140, 220, 255})
+	imgPath1 := filepath.Join(srcDir, "hero_shot.png")
+	imgPath2 := filepath.Join(srcDir, "second_shot.png")
+	writeSamplePNG(t, imgPath1, 240, 180, color.RGBA{90, 140, 220, 255})
+	writeSamplePNG(t, imgPath2, 320, 200, color.RGBA{220, 110, 90, 255})
 
 	lib, err := library.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lib.Close()
-	if _, err := lib.Import(context.Background(), []string{imgPath}, model.StorageCopy, nil, nil); err != nil {
+	if _, err := lib.Import(context.Background(), []string{imgPath1, imgPath2}, model.StorageCopy, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1459,13 +1461,15 @@ func TestDoubleClickCardOpensFullPreview(t *testing.T) {
 
 	for _, mode := range []string{layoutBento, layoutMasonry, layoutGrid} {
 		a.previewOpen = false
+		a.assetIndex = -1
+		a.selectedIDs = map[string]bool{}
 		a.setLayoutMode(mode)
 		a.bumpUI()
 		a.bumpLib()
 		tt.Advance(300 * time.Millisecond)
 
-		// Real two-click sequence: click 1 selects card (triggering bumpLib node rebuild),
-		// click 2 immediately opens full inline preview despite node replacement.
+		// Click 1 selects the card (sliding open Inspector); even after a long delay (> 2s),
+		// clicking the same already-selected card opens Full View immediately!
 		r, ok := tt.Find("hero_shot.png")
 		if !ok {
 			t.Fatalf("[%s] card not found", mode)
@@ -1473,12 +1477,31 @@ func TestDoubleClickCardOpensFullPreview(t *testing.T) {
 		pt := gui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
 		tt.ClickAt(pt)
 		if a.previewOpen {
-			t.Fatalf("[%s] single click should select, not open preview", mode)
+			t.Fatalf("[%s] first click on unselected card should select, not open preview", mode)
 		}
+		a.lastCardClickAt = time.Now().Add(-5 * time.Second)
 		tt.ClickAt(pt)
 		tt.Advance(200 * time.Millisecond)
 		if !a.previewOpen {
-			t.Fatalf("[%s] double-click did NOT open full image preview!", mode)
+			t.Fatalf("[%s] clicking already-selected card did NOT open full image preview!", mode)
 		}
+	}
+
+	// Arrow keys inside Full View MUST update BOTH previewAssetID and Top Bar title/dimensions!
+	if !tt.HasText("hero_shot.png") || !tt.HasText("240 × 180") {
+		t.Fatalf("Full View top bar missing initial asset metadata, texts=%v", tt.Texts())
+	}
+	tt.Key(0, gui.KeyRight)
+	tt.Advance(200 * time.Millisecond)
+	if !tt.HasText("second_shot.png") || !tt.HasText("320 × 200") {
+		t.Fatalf("KeyRight in Full View did not update top bar to second_shot.png (320 × 200)! previewAssetID=%s texts=%v", a.previewAssetID, tt.Texts())
+	}
+	if tt.HasText("240 × 180") {
+		t.Fatalf("Full View top bar still showing stale first image dimensions 240 × 180 after KeyRight!")
+	}
+	tt.Key(0, gui.KeyLeft)
+	tt.Advance(200 * time.Millisecond)
+	if !tt.HasText("hero_shot.png") || !tt.HasText("240 × 180") {
+		t.Fatalf("KeyLeft in Full View did not switch back cleanly to hero_shot.png (240 × 180)! texts=%v", tt.Texts())
 	}
 }

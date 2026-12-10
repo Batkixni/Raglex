@@ -4,6 +4,16 @@ All notable changes to **Raglex** are documented in this file.
 
 ---
 
+## [v0.5.7] - 2026-12-11
+
+### 🐛 完整檢視方向鍵切換與點擊開啟修復 / Full View Navigation & Click-to-Preview Fix
+- **已選取照片再點一下立即進入完整檢視**：
+  - 當素材卡片已被唯一選取（展開右側檢閱欄）後，不論間隔多久再次點擊同一張卡片皆立刻開啟完整檢視（多選模式與修飾鍵操作不受影響）。
+- **修復完整檢視方向鍵切換回溯 Glitch 與頂欄資訊卡在第一張圖**：
+  - 完整檢視頂欄（檔名、解析度、文件／縮放控制）與中央畫布全面改為動態響應當前 `previewAssetID`，切換照片時不再短暫閃回第一張照片縮圖，頂欄與右側檢閱欄資訊同步即時更新。
+
+---
+
 ## [v0.5.6] - 2026-12-11
 
 ### ✨ 卡片間距／圓角自訂、資料夾自訂圖示、流暢縮放滑條與介面精煉 / Gallery Spacing & Radius, Custom Folder Icons & UX Polish

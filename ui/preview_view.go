@@ -16,44 +16,53 @@ import (
 // chrome, interactive zoom/pan + minimap, and full audio/timeline video playback.
 func (a *App) inlinePreviewView() {
 	c := gui.Current()
-	asset, ok := a.assetByID[a.previewAssetID]
-	if !ok {
+	if _, ok := a.assetByID[a.previewAssetID]; !ok {
 		a.closePreview()
 		return
 	}
-	isVideo := model.MediaKind(asset.Mime) == model.MediaVideo
-	isSVG := model.IsSVG(asset.Mime, asset.Path)
-	isFont := model.IsFont(asset.Mime, asset.Path)
-	isAudio := model.IsAudio(asset.Mime, asset.Path)
-	isPDF := model.IsPDF(asset.Mime, asset.Path) || model.IsIllustrator(asset.Mime, asset.Path)
-	isDoc := a.isPluginDocPreview(asset)
-	supportsZoom := !isVideo && !isFont && !isAudio && !isDoc
 	if a.previewZoom <= 0 {
 		a.previewZoom = 1.0
 	}
 
-	// Viewer keyboard shortcuts.
-	if isDoc {
-		gui.Shortcut(gui.Cmd, gui.KeyS, func() {
-			a.saveDocumentPreview(asset)
+	currentAsset := func() (model.Asset, bool) {
+		it, ok := a.assetByID[a.previewAssetID]
+		return it, ok
+	}
+	assetSupportsZoom := func(it model.Asset) bool {
+		isVideo := model.MediaKind(it.Mime) == model.MediaVideo
+		isFont := model.IsFont(it.Mime, it.Path)
+		isAudio := model.IsAudio(it.Mime, it.Path)
+		isDoc := a.isPluginDocPreview(it)
+		return !isVideo && !isFont && !isAudio && !isDoc
+	}
+
+	// Viewer keyboard shortcuts (resolve active asset dynamically on each press).
+	gui.Shortcut(gui.Cmd, gui.KeyS, func() {
+		if it, ok := currentAsset(); ok && a.isPluginDocPreview(it) {
+			a.saveDocumentPreview(it)
 			a.bumpModal()
-		})
-	} else if supportsZoom {
-		gui.Shortcut(0, gui.KeyEqual, func() {
+		}
+	})
+	gui.Shortcut(0, gui.KeyEqual, func() {
+		if it, ok := currentAsset(); ok && assetSupportsZoom(it) {
 			a.setPreviewZoom(a.previewZoom * 1.25)
 			a.bumpModal()
-		})
-		gui.Shortcut(0, gui.KeyMinus, func() {
+		}
+	})
+	gui.Shortcut(0, gui.KeyMinus, func() {
+		if it, ok := currentAsset(); ok && assetSupportsZoom(it) {
 			a.setPreviewZoom(a.previewZoom / 1.25)
 			a.bumpModal()
-		})
-		gui.Shortcut(0, gui.Key0, func() {
+		}
+	})
+	gui.Shortcut(0, gui.Key0, func() {
+		if it, ok := currentAsset(); ok && assetSupportsZoom(it) {
 			a.previewZoom = 1.0
 			a.previewPanX = 0
 			a.previewPanY = 0
 			a.bumpModal()
-		})
-	}
+		}
+	})
 
 	prevRootBg := a.pal.canvas
 	if a.glassActive {
@@ -62,49 +71,54 @@ func (a *App) inlinePreviewView() {
 	docDraftSig := a.wireString(&a.previewDocDraft)
 
 	gui.Column().Key("inline-preview-root").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(prevRootBg)).Children(func() {
-		// Minimal, serene edge-to-edge Viewer Top Bar.
+		// Minimal, serene edge-to-edge Viewer Top Bar (reactive to active previewAssetID).
 		gui.Row().Key("viewer-topbar").
 			Style(s.Height(48), s.Width(s.Fill), s.Padding(0, 10, 0, 12), s.Gap(6), s.Background(a.pal.surface), s.BorderColor(a.chromeHairline()), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0)).
 			Children(func() {
-				if !a.sidebarOpen && a.macTrafficLightSpacer() {
-					gui.Box().Style(s.Width(1), s.Height(18), s.Background(a.pal.surfaceMuted))
-				}
-				a.iconButton("viewer-back", iconArrowLeft, a.t("viewer.back")+" (Esc)", false).OnClick(func() {
-					a.closePreview()
-					a.bumpUI()
-				})
-				if len(a.assets) > 1 {
-					a.iconButton("viewer-prev", iconChevronLeft, a.t("preview.prev"), false).OnClick(func() {
-						a.stepPreview(-1)
-						a.bumpUI()
-					})
-					a.iconButton("viewer-next", iconChevronRgt, a.t("preview.next"), false).OnClick(func() {
-						a.stepPreview(1)
-						a.bumpUI()
-					})
-				}
-
-				gui.Row().Style(s.Gap(8), s.Height(s.Fill), s.Grow(1), s.Justify(s.Center), s.Align(s.Center)).DragWindow().Children(func() {
-					gui.Text(a.assetName(asset)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.ink), s.SingleLine(true), s.MaxWidth(360))
-					if isDoc {
-						gui.Dynamic(func() {
-							a.modalRev.Get()
-							draft := docDraftSig.Get()
-							if chars := countDocChars(draft); chars > 0 {
-								gui.Textf(a.t("doc.words"), chars).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
-							}
-							if draft != a.previewDocText {
-								gui.Box().Style(s.Width(6), s.Height(6), s.Radius(radiusPill), s.Background(a.pal.controlOn))
-							}
-						})
-					} else if asset.Width > 0 && asset.Height > 0 {
-						gui.Textf("%d × %d", asset.Width, asset.Height).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
+				gui.Dynamic(func() {
+					a.uiRev.Get()
+					a.modalRev.Get()
+					asset, ok := currentAsset()
+					if !ok {
+						return
 					}
-				})
+					isDoc := a.isPluginDocPreview(asset)
+					supportsZoom := assetSupportsZoom(asset)
 
-				if isDoc {
-					gui.Dynamic(func() {
-						a.modalRev.Get()
+					if !a.sidebarOpen && a.macTrafficLightSpacer() {
+						gui.Box().Style(s.Width(1), s.Height(18), s.Background(a.pal.surfaceMuted))
+					}
+					a.iconButton("viewer-back", iconArrowLeft, a.t("viewer.back")+" (Esc)", false).OnClick(func() {
+						a.closePreview()
+						a.bumpUI()
+					})
+					if len(a.assets) > 1 {
+						a.iconButton("viewer-prev", iconChevronLeft, a.t("preview.prev"), false).OnClick(func() {
+							a.stepPreview(-1)
+						})
+						a.iconButton("viewer-next", iconChevronRgt, a.t("preview.next"), false).OnClick(func() {
+							a.stepPreview(1)
+						})
+					}
+
+					gui.Row().Style(s.Gap(8), s.Height(s.Fill), s.Grow(1), s.Justify(s.Center), s.Align(s.Center)).DragWindow().Children(func() {
+						gui.Text(a.assetName(asset)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.ink), s.SingleLine(true), s.MaxWidth(360))
+						if isDoc {
+							gui.Dynamic(func() {
+								draft := docDraftSig.Get()
+								if chars := countDocChars(draft); chars > 0 {
+									gui.Textf(a.t("doc.words"), chars).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
+								}
+								if draft != a.previewDocText {
+									gui.Box().Style(s.Width(6), s.Height(6), s.Radius(radiusPill), s.Background(a.pal.controlOn))
+								}
+							})
+						} else if asset.Width > 0 && asset.Height > 0 {
+							gui.Textf("%d × %d", asset.Width, asset.Height).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
+						}
+					})
+
+					if isDoc {
 						draft := docDraftSig.Get()
 						docMode := a.previewDocMode
 						if docMode == "" {
@@ -169,10 +183,7 @@ func (a *App) inlinePreviewView() {
 							c.Clipboard().SetText(a.previewDocDraft)
 							a.notify(a.t("common.copied"))
 						})
-					})
-				} else if supportsZoom {
-					gui.Dynamic(func() {
-						a.modalRev.Get()
+					} else if supportsZoom {
 						a.iconButton("viewer-zout", iconZoomOut, "-", false).OnClick(func() {
 							a.setPreviewZoom(a.previewZoom / 1.25)
 							a.bumpModal()
@@ -190,10 +201,10 @@ func (a *App) inlinePreviewView() {
 							a.setPreviewZoom(a.previewZoom * 1.25)
 							a.bumpModal()
 						})
-					})
-				}
+					}
 
-				a.topRightChrome()
+					a.topRightChrome()
+				})
 			})
 
 		// Center Artwork Stage + Optional Right Inspector (Info / Similar).
@@ -202,85 +213,104 @@ func (a *App) inlinePreviewView() {
 			if a.dark && !a.glassActive {
 				stageBg = s.Hex("#0D0D0F")
 			}
-			box := gui.Column().Key("viewer-stage-"+asset.ID).
+			box := gui.Column().Key("viewer-stage").
 				Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip), s.Background(stageBg), s.Align(s.Center), s.Justify(s.Center))
-			if a.shouldAnimateKey("preview-viewer", asset.ID) {
-				applyBlurReveal(box, "viewer-"+asset.ID, 0)
-			}
 			box.Children(func() {
-				if isDoc {
-					a.renderDocumentStage(asset)
-				} else if isFont {
-					gui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(18), s.Gap(12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-						a.renderFontStage(asset)
-					})
-				} else {
-					gui.Dynamic(func() {
-						a.modalRev.Get()
-						a.libRev.Get()
-						switch {
-						case isSVG:
+				gui.DynamicOn(func() string {
+					a.uiRev.Get()
+					return a.previewAssetID
+				}, func(activeID string) {
+					asset, ok := a.assetByID[activeID]
+					if !ok {
+						return
+					}
+					isVideo := model.MediaKind(asset.Mime) == model.MediaVideo
+					isSVG := model.IsSVG(asset.Mime, asset.Path)
+					isFont := model.IsFont(asset.Mime, asset.Path)
+					isAudio := model.IsAudio(asset.Mime, asset.Path)
+					isPDF := model.IsPDF(asset.Mime, asset.Path) || model.IsIllustrator(asset.Mime, asset.Path)
+					isDoc := a.isPluginDocPreview(asset)
+
+					gui.Column().Key("viewer-asset-"+activeID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						if isDoc {
+							a.renderDocumentStage(asset)
+						} else if isFont {
 							gui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(18), s.Gap(12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-								a.renderSVGStage(asset)
+								a.renderFontStage(asset)
 							})
-						case isAudio:
-							gui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(18), s.Gap(12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-								a.renderAudioStage(asset)
-							})
-						case isPDF:
-							gui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(18), s.Gap(12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-								a.renderPDFStage(asset)
-							})
-						case a.previewVideo != nil:
-							a.renderVideoStage(asset)
-						case isVideo && a.previewVideoErr != "":
-							gui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
-								gui.Icon(iconVideo).Style(s.Width(36), s.Height(36), s.TextColor(a.pal.inkMuted))
-								gui.Text(a.previewVideoErr).Style(s.FontSize(12), s.TextColor(a.pal.inkSecondary), s.TextAlign(s.Center))
-								gui.Row().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-									if !a.ffmpeg {
-										dlLabel := a.t("settings.ffmpegDownload")
-										if a.ffmpegInstalling {
-											dlLabel = fmt.Sprintf(a.t("settings.ffmpegDownloading"), a.ffmpegInstallProgress)
-										}
-										a.arcButton("viewer-install-ff", dlLabel, true).OnClick(func() {
-											a.installFFmpegAsync()
-										})
-									}
-									if !asset.Missing && asset.Path != "" {
-										a.arcButton("viewer-ext-vid", a.t("common.openFile"), a.ffmpeg).OnClick(func() {
-											_ = openLocalFile(asset.Path)
-										})
-									}
-								})
-							})
-						case a.previewBitmap != nil:
-							a.renderZoomableImageStage(asset, a.previewBitmap)
-						case a.bitmaps[asset.ID] != nil:
-							a.renderZoomableImageStage(asset, a.bitmaps[asset.ID])
-						case a.previewLoading:
-							gui.Text(a.t("preview.loading")).Style(s.FontSize(13), s.TextColor(a.pal.inkMuted))
-						default:
-							gui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
-								gui.Icon(iconFile).Style(s.Width(36), s.Height(36), s.TextColor(a.pal.inkMuted))
-								gui.Text(a.assetExt(asset)).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(a.pal.inkSecondary))
-								if !asset.Missing && asset.Path != "" {
-									a.arcButton("viewer-ext-file", a.t("common.openFile"), true).OnClick(func() {
-										_ = openLocalFile(asset.Path)
+						} else {
+							gui.Dynamic(func() {
+								a.uiRev.Get()
+								a.modalRev.Get()
+								a.libRev.Get()
+								if a.previewAssetID != activeID {
+									return
+								}
+								switch {
+								case isSVG:
+									gui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(18), s.Gap(12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+										a.renderSVGStage(asset)
 									})
-								} else {
-									a.toolButton("viewer-copy-path", iconCopy, a.t("common.copyPath"), false).OnClick(func() {
-										c.Clipboard().SetText(asset.Path)
-										a.notify(a.t("common.copied"))
+								case isAudio:
+									gui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(18), s.Gap(12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+										a.renderAudioStage(asset)
+									})
+								case isPDF:
+									gui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(18), s.Gap(12), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+										a.renderPDFStage(asset)
+									})
+								case a.previewVideo != nil:
+									a.renderVideoStage(asset)
+								case isVideo && a.previewVideoErr != "":
+									gui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+										gui.Icon(iconVideo).Style(s.Width(36), s.Height(36), s.TextColor(a.pal.inkMuted))
+										gui.Text(a.previewVideoErr).Style(s.FontSize(12), s.TextColor(a.pal.inkSecondary), s.TextAlign(s.Center))
+										gui.Row().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+											if !a.ffmpeg {
+												dlLabel := a.t("settings.ffmpegDownload")
+												if a.ffmpegInstalling {
+													dlLabel = fmt.Sprintf(a.t("settings.ffmpegDownloading"), a.ffmpegInstallProgress)
+												}
+												a.arcButton("viewer-install-ff", dlLabel, true).OnClick(func() {
+													a.installFFmpegAsync()
+												})
+											}
+											if !asset.Missing && asset.Path != "" {
+												a.arcButton("viewer-ext-vid", a.t("common.openFile"), a.ffmpeg).OnClick(func() {
+													_ = openLocalFile(asset.Path)
+												})
+											}
+										})
+									})
+								case a.previewBitmap != nil:
+									a.renderZoomableImageStage(asset, a.previewBitmap)
+								case a.bitmaps[asset.ID] != nil:
+									a.renderZoomableImageStage(asset, a.bitmaps[asset.ID])
+								case a.previewLoading:
+									gui.Text(a.t("preview.loading")).Style(s.FontSize(13), s.TextColor(a.pal.inkMuted))
+								default:
+									gui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+										gui.Icon(iconFile).Style(s.Width(36), s.Height(36), s.TextColor(a.pal.inkMuted))
+										gui.Text(a.assetExt(asset)).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(a.pal.inkSecondary))
+										if !asset.Missing && asset.Path != "" {
+											a.arcButton("viewer-ext-file", a.t("common.openFile"), true).OnClick(func() {
+												_ = openLocalFile(asset.Path)
+											})
+										} else {
+											a.toolButton("viewer-copy-path", iconCopy, a.t("common.copyPath"), false).OnClick(func() {
+												c.Clipboard().SetText(asset.Path)
+												a.notify(a.t("common.copied"))
+											})
+										}
 									})
 								}
 							})
 						}
+						gui.Dynamic(func() {
+							a.modalRev.Get()
+							a.previewStackStrip(asset)
+						})
 					})
-				}
-				gui.Dynamic(func() {
-					a.modalRev.Get()
-					a.previewStackStrip(asset)
 				})
 			})
 		}

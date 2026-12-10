@@ -2557,6 +2557,8 @@ func (a *App) openQuickLook(asset model.Asset) {
 	a.previewOpen = false
 	a.loadPreviewAsset(asset)
 	a.bumpUI()
+	a.bumpModal()
+	a.bumpInsp()
 }
 
 // promoteQuickLookToFullPreview promotes Quick Look Pop-up into the full-stage
@@ -2615,6 +2617,8 @@ func (a *App) openPreview(asset model.Asset) {
 	a.inspFileMenuOpen = false
 	a.loadPreviewAsset(asset)
 	a.bumpUI()
+	a.bumpModal()
+	a.bumpInsp()
 }
 
 func (a *App) loadPreviewAsset(asset model.Asset) {
@@ -2783,6 +2787,7 @@ func (a *App) loadPreviewAsset(asset model.Asset) {
 				a.previewBitmap = bm
 			}
 			a.bumpUI()
+			a.bumpModal()
 		})
 	}()
 }

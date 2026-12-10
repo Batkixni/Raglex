@@ -1982,7 +1982,8 @@ func (a *App) assetCard(index int, asset model.Asset, selected bool) {
 	card.OnClick(func() {
 		mods := c.Modifiers()
 		now := time.Now()
-		if mods == 0 && !a.multiSelectMode && a.lastCardClickID == asset.ID && now.Sub(a.lastCardClickAt) <= 450*time.Millisecond {
+		alreadySoleSelected := !a.multiSelectMode && mods == 0 && a.assetIndex == index && len(a.selectedIDs) == 1 && a.selectedIDs[asset.ID]
+		if alreadySoleSelected || (mods == 0 && !a.multiSelectMode && a.lastCardClickID == asset.ID && now.Sub(a.lastCardClickAt) <= 450*time.Millisecond) {
 			openCardAsset()
 			return
 		}
