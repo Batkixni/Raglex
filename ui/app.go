@@ -429,6 +429,8 @@ type App struct {
 	// Smooth live drag-and-drop reorder anti-jitter cooldown.
 	lastReorderPair string
 	lastReorderAt   time.Time
+	lastCardClickID string
+	lastCardClickAt time.Time
 
 	// Custom theme overrides & Frosted Glass (Acrylic / Vibrancy).
 	themePreset   string

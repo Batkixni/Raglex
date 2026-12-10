@@ -212,6 +212,7 @@ var pairs = []pair{
 	{"library.emptyHint", "拖曳圖片或資料夾到這裡，或點擊上方「匯入」開始建立你的參考資料庫。", "Drag images or folders here, or click Import above to build your reference library.", "画像やフォルダをここにドラッグ＆ドロップするか、上部の「インポート」からライブラリを作成してください。"},
 	{"library.noMatch", "找不到符合篩選條件的素材。", "No assets match the current search or filters.", "条件に一致するアセットが見つかりません。"},
 	{"library.preview", "快速預覽", "Quick Preview", "クイックプレビュー"},
+	{"library.fullView", "完整檢視", "Full View", "フル表示"},
 	{"library.addToProject", "加入專案", "Add to project", "プロジェクトに追加"},
 	{"library.referencedIn", "已引用到「%s」。", "Referenced in “%s”.", "「%s」に参照追加しました。"},
 
@@ -410,7 +411,7 @@ var pairs = []pair{
 	{"onboarding.s4.c1.title", "無限白板畫布", "Infinite Moodboard Canvas", "無限ムードボード"},
 	{"onboarding.s4.c1.desc", "自由縮放、平移、旋轉、群組、調整圖層前後順序並加上文字與註記。", "Pan, zoom, scale, rotate, group, reorder layers, and annotate with text notes.", "拡大縮小・パン・回転・グループ化・重なり順調整・テキストメモまで自由自在。"},
 	{"onboarding.s4.c2.title", "影片與動態 GIF 播放", "Video & Animated GIF Playback", "動画・GIF 再生"},
-	{"onboarding.s4.c2.desc", "雙擊或按空白鍵開啟快速預覽，支援播放／暫停、循環播放與系統播放器開啟。", "Double-click or press Space to preview with play/pause, looping, and system player launch.", "ダブルクリックまたは Space でプレビュー。再生／一時停止、ループ、外部プレーヤー起動に対応。"},
+	{"onboarding.s4.c2.desc", "雙擊開啟完整檢視，或按空白鍵開啟快速預覽；支援播放／暫停、循環播放與系統播放器開啟。", "Double-click for Full View or press Space for Quick Preview, with play/pause, looping, and system player launch.", "ダブルクリックでフル表示、Space でクイックプレビュー。再生／一時停止、ループ、外部プレーヤー起動に対応。"},
 	{"onboarding.s4.c3.title", "右側即時檢視與自訂主題", "Live Inspector & Custom Themes", "インスペクタ＆カスタムテーマ"},
 	{"onboarding.s4.c3.desc", "點選卡片立即檢視尺寸、比例、專案引用與備份狀態，並可在偏好設定自訂主題色。", "Inspect dimensions, project usage, and customize colors or DB backups in Preferences.", "カード選択で解像度・参照先を即座に確認。環境設定でテーマカラーも自由に調整できます。"},
 
@@ -421,7 +422,7 @@ var pairs = []pair{
 	{"onboarding.k.search", "聚焦頂部搜尋欄", "Focus search bar", "検索バーにフォーカス"},
 	{"onboarding.k.import", "匯入檔案至資料庫", "Import files", "ファイルをインポート"},
 	{"onboarding.k.settings", "開啟偏好設定（資料庫／匯入／自訂主題）", "Open Preferences (DB / Import / Theme)", "環境設定を開く"},
-	{"onboarding.k.preview", "快速預覽 / 影片播放暫停", "Quick Preview / Play-Pause video", "クイックプレビュー / 動画再生・一時停止"},
+	{"onboarding.k.preview", "快速預覽（再按一次進入完整檢視）/ 影片播放暫停", "Quick Preview (Space again for Full View) / Play-Pause", "クイックプレビュー（再押下でフル表示）/ 動画再生・一時停止"},
 	{"onboarding.k.delete", "刪除或批次刪除選取素材", "Delete selected asset(s)", "選択したアセットを削除"},
 	{"onboarding.k.nav", "切換選取素材（搭 Shift 連續多選）", "Navigate assets (Shift to extend)", "アセット移動（Shiftで連続選択）"},
 	{"onboarding.k.rating", "快速設定 0–5 星評分", "Quickly set 0–5 star rating", "0〜5 の星評価を設定"},
@@ -821,9 +822,9 @@ var pairs = []pair{
 	{"tour.s1.act2", "匯入網頁連結…", "Import Web URL…", "Web URL をインポート…"},
 
 	{"tour.s2.title", "2. 點選檢視詳情，無選取時極簡收合", "2. Click to Inspect, Clean When Idle", "2. クリックで詳細確認、未選択時はスッキリ収納"},
-	{"tour.s2.desc", "點選任一張素材卡片，右側資訊欄就會滑出顯示完整比例預覽、色彩分析、評分與標籤；按 Esc 或點右上角 × 即可收合。按 Space 進入縮放預覽，按 Ctrl+Alt+G 快速黑白對照。", "Click any card to slide open the right inspector with fitted preview, color palette, rating, and tags; press Esc or × to tuck it away. Press Space to zoom/pan or Ctrl+Alt+G for grayscale.", "カードをクリックすると右インスペクタが開き、プレビュー・カラー分析・評価・タグを確認できます。Space で拡大プレビュー、Ctrl+Alt+G で白黒確認が可能です。"},
+	{"tour.s2.desc", "點選任一張素材卡片，右側資訊欄就會滑出顯示比例預覽、色彩分析、評分與標籤；按 Esc 或點右上角 × 即可收合。雙擊進入完整檢視（支援縮放平移），按 Space 開啟快速預覽，按 Ctrl+Alt+G 快速黑白對照。", "Click any card to slide open the right inspector with fitted preview, color palette, rating, and tags; press Esc or × to tuck it away. Double-click for Full View (zoom/pan), press Space for Quick Preview, or Ctrl+Alt+G for grayscale.", "カードをクリックすると右インスペクタが開き、プレビュー・カラー分析・評価・タグを確認できます。ダブルクリックでフル表示（拡大・移動）、Space でクイックプレビュー、Ctrl+Alt+G で白黒確認が可能です。"},
 	{"tour.s2.act1", "幫我選取第一張素材", "Select First Asset", "最初のアセットを選択"},
-	{"tour.s2.act2", "開啟縮放預覽 (Space)", "Open Zoom Preview (Space)", "拡大プレビューを開く (Space)"},
+	{"tour.s2.act2", "開啟完整檢視", "Open Full View", "フル表示を開く"},
 
 	{"tour.s3.title", "3. 右鍵選單與 Ctrl+T 快速跳轉", "3. Context Menu & Ctrl+T Quick Jump", "3. 右クリックメニューと Ctrl+T クイック移動"},
 	{"tour.s3.desc", "在任何素材上按右鍵可快速加入專案、送到白板、切換透明圖背景（黑/灰/白/網格）或尋找相似圖；按 Ctrl+T 隨時秒搜標籤、專案、白板與指令。", "Right-click any item to add to projects, send to whiteboards, switch transparent backgrounds, or find similar art. Press Ctrl+T anytime to jump anywhere instantly.", "右クリックからプロジェクト追加、ボード送信、透過背景切替、類似検索が可能。Ctrl+T でどこへでも瞬時に移動できます。"},
@@ -1060,7 +1061,7 @@ var pairs = []pair{
 	{"shortcuts.act.paste_files", "貼上檔案", "Paste files", "ファイルを貼り付け"},
 	{"shortcuts.act.undo", "復原", "Undo", "元に戻す"},
 	{"shortcuts.act.redo", "重做", "Redo", "やり直す"},
-	{"shortcuts.act.quick_look", "Quick Look 預覽", "Quick Look preview", "クイックルック"},
+	{"shortcuts.act.quick_look", "快速預覽", "Quick Preview", "クイックプレビュー"},
 	{"shortcuts.act.delete_asset", "刪除選取項目", "Delete selection", "選択項目を削除"},
 
 	// Parallel Hierarchical Folder System & Sidebar Switcher.

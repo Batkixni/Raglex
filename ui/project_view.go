@@ -663,8 +663,12 @@ func (a *App) projectAssetWaterfallCard(index int, item model.Asset, imgH float3
 				c.OpenURL(u)
 			})
 		}
-		a.menuItem(m, iconImage, a.t("library.preview"), "Space", false).OnClick(func() {
+		a.menuItem(m, iconMaximize, a.t("library.fullView"), "", false).OnClick(func() {
 			a.openPreview(item)
+		})
+		a.menuItem(m, iconEye, a.t("library.preview"), a.shortcutLabel("quick_look"), false).OnClick(func() {
+			a.openQuickLook(item)
+			a.bumpModal()
 		})
 		if !item.Missing && item.Path != "" {
 			a.menuItem(m, iconExternal, a.t("common.openFile"), "", false).OnClick(func() {

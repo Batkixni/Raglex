@@ -118,9 +118,9 @@ func TestRealUserClicksEveryControl(t *testing.T) {
 		}
 	}
 
-	// 3. Clicking Hero Preview thumbnail inside Right Inspector MUST open Preview, and Escape closes it!
-	if err := tt.Click("快速預覽"); err != nil {
-		t.Fatalf("clicking Quick Preview hero failed: %v", err)
+	// 3. Clicking Hero Preview thumbnail inside Right Inspector MUST open Full View, and Escape closes it!
+	if err := tt.Click("完整檢視"); err != nil {
+		t.Fatalf("clicking Full View hero failed: %v", err)
 	}
 	if !a.previewOpen {
 		t.Fatal("preview modal did not open")
@@ -1427,5 +1427,58 @@ func TestSidebarSmoothResizeNoGlitch(t *testing.T) {
 	tt.Advance(400 * time.Millisecond)
 	if a.sidebarWidth < 278 || a.sidebarWidth > 282 {
 		t.Fatalf("sidebarWidth drifted or snapped back after release: got %v", a.sidebarWidth)
+	}
+}
+
+func TestDoubleClickCardOpensFullPreview(t *testing.T) {
+	root := t.TempDir()
+	srcDir := t.TempDir()
+	imgPath := filepath.Join(srcDir, "hero_shot.png")
+	writeSamplePNG(t, imgPath, 240, 180, color.RGBA{90, 140, 220, 255})
+
+	lib, err := library.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lib.Close()
+	if _, err := lib.Import(context.Background(), []string{imgPath}, model.StorageCopy, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	a := NewApp()
+	a.lib = lib
+	a.projects = project.New(lib.DB)
+	a.lang = i18n.ZhHant
+	a.cfg.LibraryPath = root
+	a.screen = screenLibrary
+	a.reload()
+
+	tt := gui.NewTester(a.View, 1280, 820)
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+
+	for _, mode := range []string{layoutBento, layoutMasonry, layoutGrid} {
+		a.previewOpen = false
+		a.setLayoutMode(mode)
+		a.bumpUI()
+		a.bumpLib()
+		tt.Advance(300 * time.Millisecond)
+
+		// Real two-click sequence: click 1 selects card (triggering bumpLib node rebuild),
+		// click 2 immediately opens full inline preview despite node replacement.
+		r, ok := tt.Find("hero_shot.png")
+		if !ok {
+			t.Fatalf("[%s] card not found", mode)
+		}
+		pt := gui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+		tt.ClickAt(pt)
+		if a.previewOpen {
+			t.Fatalf("[%s] single click should select, not open preview", mode)
+		}
+		tt.ClickAt(pt)
+		tt.Advance(200 * time.Millisecond)
+		if !a.previewOpen {
+			t.Fatalf("[%s] double-click did NOT open full image preview!", mode)
+		}
 	}
 }

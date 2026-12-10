@@ -1755,9 +1755,13 @@ func (a *App) assetCard(index int, asset model.Asset, selected bool) {
 					c.OpenURL(u)
 				})
 			}
-			a.menuItem(m, iconImage, a.t("library.preview"), "Space", false).OnClick(func() {
+			a.menuItem(m, iconMaximize, a.t("library.fullView"), "", false).OnClick(func() {
 				a.openPreview(asset)
 				a.bumpUI()
+			})
+			a.menuItem(m, iconEye, a.t("library.preview"), a.shortcutLabel("quick_look"), false).OnClick(func() {
+				a.openQuickLook(asset)
+				a.bumpModal()
 			})
 		}
 		if len(a.projectList) > 0 {
@@ -1965,20 +1969,32 @@ func (a *App) assetCard(index int, asset model.Asset, selected bool) {
 		}
 	})
 
+	openCardAsset := func() {
+		a.lastCardClickID = ""
+		a.selectCard(index, 0)
+		if u := normalizeWebURL(asset.SourceURL); asset.IsBookmark && u != "" {
+			c.OpenURL(u)
+		} else {
+			a.openPreview(asset)
+		}
+		a.bumpUI()
+	}
 	card.OnClick(func() {
-		a.selectCard(index, c.Modifiers())
+		mods := c.Modifiers()
+		now := time.Now()
+		if mods == 0 && !a.multiSelectMode && a.lastCardClickID == asset.ID && now.Sub(a.lastCardClickAt) <= 450*time.Millisecond {
+			openCardAsset()
+			return
+		}
+		a.lastCardClickID = asset.ID
+		a.lastCardClickAt = now
+		a.selectCard(index, mods)
 		a.bumpLib()
 		a.bumpInsp()
 	})
 	card.OnPointer(func(ev gui.PointerEvent) {
 		if ev.Kind == gui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 {
-			a.selectCard(index, 0)
-			if u := normalizeWebURL(asset.SourceURL); asset.IsBookmark && u != "" {
-				c.OpenURL(u)
-			} else {
-				a.openPreview(asset)
-			}
-			a.bumpUI()
+			openCardAsset()
 		}
 	})
 
@@ -2296,7 +2312,7 @@ func (a *App) inspector() {
 						}
 						body.Children(func() {
 							if !a.previewOpen {
-								heroTip := a.t("library.preview")
+								heroTip := a.t("library.fullView")
 								if asset.IsBookmark && normalizeWebURL(asset.SourceURL) != "" {
 									heroTip = a.t("webimport.openPage")
 								}
@@ -2339,7 +2355,7 @@ func (a *App) inspector() {
 											style.Pressed(style.Scale(0.985)),
 											gui.Animate(&gui.Transition{Animation: springGentle, Pose: true}),
 										).
-										Label(a.t("library.preview")).
+										Label(a.t("library.fullView")).
 										Tooltip(heroTip).
 										OnClick(func() {
 											if u := normalizeWebURL(asset.SourceURL); asset.IsBookmark && u != "" {
