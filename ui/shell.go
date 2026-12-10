@@ -447,10 +447,31 @@ type navRowSpec struct {
 	count          func() int
 	tint           func() (s.Color, bool)
 	hasChildren    func() bool
+	treeHasNesting func() bool
 	expanded       func() bool
 	onToggleExpand func()
 	menu           func(m *gui.Menu)
 	onDrop         func([]string)
+}
+
+func (a *App) foldersHaveNesting() bool {
+	a.ensureFolderTree()
+	for pid, ch := range a.folderChildren {
+		if pid != "" && len(ch) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) tagsHaveNesting() bool {
+	a.ensureTagTree()
+	for pid, ch := range a.tagChildren {
+		if pid != "" && len(ch) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) sidebarSearchFilter() string {
@@ -486,10 +507,15 @@ func (a *App) sidebarSearchFilter() string {
 // Position glide smoothly springs rows into place and drag sessions never drop.
 func (a *App) arcNavRowReactive(spec navRowSpec) {
 	id := spec.id
-	indent := float32(spec.depth * 18)
+	indent := float32(spec.depth * 16)
 	isTag := strings.HasPrefix(id, "tag:")
 	isFolder := strings.HasPrefix(id, "folder:")
 	isProject := strings.HasPrefix(id, "project:")
+	isTreeRow := spec.hasChildren != nil && spec.onToggleExpand != nil
+	padRight := float32(10)
+	if isTreeRow {
+		padRight = 6
+	}
 
 	wrapAttrs := []s.Attr{s.Width(s.Fill)}
 	if spec.glideSelf {
@@ -523,7 +549,7 @@ func (a *App) arcNavRowReactive(spec navRowSpec) {
 		btn := gui.ButtonBase().Key("nav-" + id).
 			OnHover(hovering.Set).
 			Style(
-				s.Width(s.Fill), s.Padding(7, 10, 7, 8+indent), s.Gap(7), s.Radius(radiusControl), s.Align(s.Center),
+				s.Width(s.Fill), s.Padding(7, padRight, 7, 8+indent), s.Gap(7), s.Radius(radiusControl), s.Align(s.Center),
 				s.Background(func() s.Color {
 					if dropHover.Get() {
 						return a.pal.surfaceActive
@@ -617,35 +643,6 @@ func (a *App) arcNavRowReactive(spec navRowSpec) {
 			gui.Show(isActive, func() {
 				glidingPillBg("sidebar-nav", radiusControl, a.pal.pillActive, a.pal.shadowResting)
 			})
-			if spec.hasChildren != nil && spec.onToggleExpand != nil {
-				gui.Show(spec.hasChildren, func() {
-					gui.ButtonBase().Key("nav-exp-"+id).
-						Style(
-							s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(6),
-							s.Background(s.Transparent), s.TextColor(a.pal.inkSecondary),
-							s.Hover(s.Background(a.pal.surfaceActive), s.TextColor(a.pal.ink)),
-							s.Pressed(s.Background(a.pal.surfaceActive), s.TextColor(a.pal.ink)),
-							gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
-						).
-						OnClick(spec.onToggleExpand).
-						Children(func() {
-							gui.DynamicOn(spec.expanded, func(exp bool) {
-								chevIcon := iconChevronRgt
-								if exp {
-									chevIcon = iconChevronDown
-								}
-								gui.Icon(chevIcon).Style(s.Width(12), s.Height(12))
-							})
-						})
-				})
-				if spec.depth > 0 {
-					gui.Show(func() bool { return !spec.hasChildren() }, func() {
-						gui.Box().Style(s.Width(10), s.Height(1))
-					})
-				}
-			} else if spec.depth > 0 {
-				gui.Box().Style(s.Width(10), s.Height(1))
-			}
 			if spec.icon != nil {
 				if spec.tint != nil {
 					gui.Icon(spec.icon).Style(
@@ -666,15 +663,58 @@ func (a *App) arcNavRowReactive(spec navRowSpec) {
 				}
 			}
 			gui.Text(spec.label).Style(s.FontSize(13), s.FontWeight(s.Bold), s.Grow(1), s.SingleLine(true))
-			if spec.count != nil {
-				gui.Show(func() bool {
-					a.navRev.Get()
-					return a.showSidebarCounts && spec.count() > 0
-				}, func() {
-					gui.Text(func() string {
-						a.navRev.Get()
-						return strconv.Itoa(spec.count())
-					}).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
+			if spec.count != nil || isTreeRow {
+				gui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					if spec.count != nil {
+						gui.Show(func() bool {
+							a.navRev.Get()
+							return a.showSidebarCounts && spec.count() > 0
+						}, func() {
+							gui.Text(func() string {
+								a.navRev.Get()
+								return strconv.Itoa(spec.count())
+							}).Style(s.FontSize(11), s.TextColor(a.pal.inkMuted), s.SingleLine(true))
+						})
+					}
+					if isTreeRow {
+						showSlot := func() bool {
+							a.navRev.Get()
+							if spec.treeHasNesting != nil {
+								return spec.treeHasNesting()
+							}
+							return true
+						}
+						gui.Show(showSlot, func() {
+							gui.Box().Style(s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								gui.Show(spec.hasChildren, func() {
+									gui.ButtonBase().Key("nav-exp-"+id).
+										Style(
+											s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(6),
+											s.Background(s.Transparent), s.TextColor(a.pal.inkMuted),
+											s.Hover(s.Background(a.pal.surfaceActive), s.TextColor(a.pal.ink)),
+											s.Pressed(s.Background(a.pal.surfaceActive), s.TextColor(a.pal.ink)),
+											gui.Animate(&gui.Transition{Animation: animFast, Colors: true}),
+										).
+										OnClick(spec.onToggleExpand).
+										Children(func() {
+											gui.Icon(iconChevronRgt).Style(
+												s.Width(12), s.Height(12),
+												s.Rotate(func() float32 {
+													if spec.expanded() {
+														return 90
+													}
+													return 0
+												}),
+												gui.Animate(&gui.Transition{Animation: springSnappy, Pose: true}),
+											)
+										})
+								})
+							})
+						})
+						gui.Show(func() bool { return !showSlot() }, func() {
+							gui.Box().Style(s.Width(4), s.Height(1))
+						})
+					}
 				})
 			}
 		})
@@ -1181,6 +1221,10 @@ func (a *App) sidebar(sidebarWSig *gui.Signal[float32]) {
 														a.ensureFolderTree()
 														return len(a.folderChildren[fid]) > 0
 													},
+													treeHasNesting: func() bool {
+														a.navRev.Get()
+														return a.foldersHaveNesting()
+													},
 													expanded: func() bool {
 														a.navRev.Get()
 														return a.expandedFolders[fid] || a.sidebarSearchFilter() != ""
@@ -1199,7 +1243,7 @@ func (a *App) sidebar(sidebarWSig *gui.Signal[float32]) {
 													a.ensureFolderTree()
 													return len(a.folderChildren[fid]) > 0 && (a.expandedFolders[fid] || a.sidebarSearchFilter() != "")
 												}, func() {
-													lineX := float32(depth*18) + 18
+													lineX := float32(depth*16) + 15
 													chCol := gui.Column().Key("folder-ch-"+fid).
 														Style(
 															s.Width(s.Fill), s.Gap(2),
@@ -1268,6 +1312,10 @@ func (a *App) sidebar(sidebarWSig *gui.Signal[float32]) {
 														a.ensureTagTree()
 														return len(a.tagChildren[tagID]) > 0
 													},
+													treeHasNesting: func() bool {
+														a.navRev.Get()
+														return a.tagsHaveNesting()
+													},
 													expanded: func() bool {
 														a.navRev.Get()
 														return a.expandedTags[tagID] || a.sidebarSearchFilter() != ""
@@ -1286,7 +1334,7 @@ func (a *App) sidebar(sidebarWSig *gui.Signal[float32]) {
 													a.ensureTagTree()
 													return len(a.tagChildren[tagID]) > 0 && (a.expandedTags[tagID] || a.sidebarSearchFilter() != "")
 												}, func() {
-													lineX := float32(depth*18) + 18
+													lineX := float32(depth*16) + 15
 													chCol := gui.Column().Key("tag-ch-"+tagID).
 														Style(
 															s.Width(s.Fill), s.Gap(2),
